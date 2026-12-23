@@ -2,6 +2,7 @@
 
 #include "modules/ModulePanel.h"
 #include "modules/PanelToolbar.h"
+#include "scoreview/PlaybackMap.h"
 
 namespace toanjam
 {
@@ -22,6 +23,8 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
     bool keyPressed(const juce::KeyPress& key) override;
+
+    MusicSpan visibleMusic() const { return { { measure_, 0 }, { measure_, header().ticks() } }; }
 
     // Grid positions, for tests and hit testing.
     juce::Point<float> pointFor(int tick, int pitch) const; // left edge, middle of the row
@@ -52,6 +55,7 @@ private:
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<float> noteArea(const VoiceNote& note) const;
     int snapTicks() const;
+    float fontSize() const; // writing grows with the rows
     std::optional<std::size_t> noteAt(juce::Point<float> point) const;
     bool onRightEdge(const VoiceNote& note, float x) const;
     void beginDrag(Grip grip, const VoiceNote& note, std::vector<VoiceNote> others, int grabTick);
@@ -76,6 +80,7 @@ private:
     Drag drag_;
     int dragCount_ = 0;
     float playheadX_ = -1.0f;
+    std::optional<double> restingSec_ { 0.0 }; // where the playhead was last seen standing still
 };
 
 } // namespace toanjam

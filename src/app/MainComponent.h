@@ -19,6 +19,7 @@
 #include "fx/PresetMap.h"
 #include "highway/HighwayComponent.h"
 #include "library/LibraryComponent.h"
+#include "modules/MatrixPanel.h"
 #include "modules/OverviewBar.h"
 #include "modules/PanelSettings.h"
 #include "scoreview/ViewerComponent.h"
@@ -27,7 +28,7 @@
 namespace toanjam
 {
 
-enum class ViewMode { edit, read, highway, sheet }; // stored by number
+enum class ViewMode { edit, read, highway, sheet, measure }; // stored by number
 
 // The window content: owns the document, the audio engine and every view of them.
 // Split over three files: the window itself, its tool windows, and its commands and menus.
@@ -118,6 +119,7 @@ private:
     HighwayComponent highway_;
     ViewerComponent viewer_;
     SheetComponent sheet_;
+    MatrixPanel measureView_;
     EditorComponent editor_;
     SongLibrary library_;
     LibraryComponent libraryView_;

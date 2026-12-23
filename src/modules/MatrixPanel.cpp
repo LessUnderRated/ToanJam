@@ -13,7 +13,7 @@ namespace
 {
 constexpr int kNamesWidth = 104;
 constexpr int kKeysWidth = 22;
-constexpr int kRulerHeight = 20;
+constexpr int kRulerHeight = 24;
 constexpr float kRowHeight = 15.0f;
 constexpr int kScrollBarWidth = 10;
 constexpr float kEdgeGrip = 6.0f;
@@ -96,11 +96,16 @@ void MatrixPanel::playbackMoved(double positionSec, bool playing)
         x = std::round(static_cast<float>(grid.getX())
                        + static_cast<float>(grid.getWidth() * position.tick) / static_cast<float>(juce::jmax(1, header().ticks())));
     }
-    else if (playheadX_ >= 0.0f)
+    else if (restingSec_ != positionSec)
     {
+        // Paused, or moved while paused: stay with the music rather than where the last edit was.
+        restingSec_ = positionSec;
+        document_.setCursor(cursorAt(document_, positionSec));
         showMeasure(document_.cursor().measure);
         repaint(); // the cursor column comes back
     }
+    if (playing)
+        restingSec_.reset();
     if (x == playheadX_)
         return;
     for (const auto edge : { std::exchange(playheadX_, x), x })
@@ -148,10 +153,12 @@ void MatrixPanel::resized()
     toolbar_.setBounds(getLocalBounds().removeFromTop(PanelToolbar::kHeight));
     const auto grid = gridArea();
     scrollBar_.setBounds(grid.getRight(), grid.getY(), kScrollBarWidth, grid.getHeight());
-    // A drum kit usually fits whole; a neck's worth of pitches scrolls.
+    // A drum kit usually fits whole; a neck's worth of pitches scrolls, about two octaves at a time.
     const auto rowCount = static_cast<float>(juce::jmax<std::size_t>(1, rows_.size()));
     const auto fitting = static_cast<float>(grid.getHeight()) / rowCount;
-    rowHeight_ = fitting >= 12.0f ? juce::jmin(fitting, 22.0f) : kRowHeight;
+    const auto percussion = activeTrack() != nullptr && activeTrack()->percussion;
+    const auto comfortable = juce::jlimit(kRowHeight, 28.0f, static_cast<float>(grid.getHeight()) / 24.0f);
+    rowHeight_ = fitting >= (percussion ? 12.0f : 20.0f) ? juce::jmin(fitting, 30.0f) : comfortable;
     scrollBar_.setRangeLimits(0.0, static_cast<double>(rowCount * rowHeight_), juce::dontSendNotification);
     scrollBar_.setCurrentRange(scrollBar_.getCurrentRangeStart(), grid.getHeight(), juce::dontSendNotification);
     scrollBar_.setSingleStepSize(rowHeight_);
@@ -220,6 +227,8 @@ juce::Rectangle<float> MatrixPanel::noteArea(const VoiceNote& note) const
     const auto end = pointFor(note.endTick, pitch);
     return { start.x + 1.0f, start.y - rowHeight_ * 0.5f + 1.0f, juce::jmax(4.0f, end.x - start.x - 2.0f), rowHeight_ - 2.0f };
 }
+
+float MatrixPanel::fontSize() const { return juce::jlimit(12.0f, 17.0f, rowHeight_ * 0.7f); }
 
 int MatrixPanel::snapTicks() const
 {
@@ -515,7 +524,7 @@ void MatrixPanel::drawRows(juce::Graphics& g, juce::Rectangle<int> grid) const
         if (percussion)
         {
             g.setColour(palette.text);
-            g.setFont(Theme::uiFont(12.0f));
+            g.setFont(Theme::uiFont(juce::jmin(14.0f, fontSize())));
             g.drawText(theory::drumName(pitch), names.withTrimmedLeft(10.0f).withTrimmedRight(6.0f), juce::Justification::centredLeft, true);
             continue;
         }
@@ -540,7 +549,7 @@ void MatrixPanel::drawRows(juce::Graphics& g, juce::Rectangle<int> grid) const
                                   : theory::pitchName(pitch, key, values.middleCOctave);
         const auto strong = interval ? interval->semitones == 0 : (!scale && pitch % 12 == 0);
         g.setColour(strong ? palette.text : (scale && !interval ? palette.muted.withMultipliedAlpha(0.55f) : palette.muted));
-        g.setFont(Theme::uiFont(12.0f, strong));
+        g.setFont(Theme::uiFont(fontSize(), strong));
         g.drawText(name, names.withTrimmedLeft(8.0f), juce::Justification::centredLeft, false);
         if (interval)
             g.drawText(interval->name(), names.withTrimmedRight(10.0f), juce::Justification::centredRight, false);
@@ -604,7 +613,7 @@ void MatrixPanel::drawNotes(juce::Graphics& g) const
         if (area.getWidth() > 24.0f)
         {
             g.setColour(colour.contrasting(0.9f));
-            g.setFont(Theme::uiFont(11.0f, true));
+            g.setFont(Theme::uiFont(fontSize() - 1.0f, true));
             g.drawText(text, area.withTrimmedLeft(6.0f), juce::Justification::centredLeft, false);
         }
     }
@@ -619,10 +628,10 @@ void MatrixPanel::drawRuler(juce::Graphics& g, juce::Rectangle<int> grid) const
     g.setColour(palette.line);
     g.fillRect(ruler.withTop(ruler.getBottom() - 1));
 
-    g.setFont(Theme::uiFont(12.0f, true));
+    g.setFont(Theme::uiFont(14.0f, true));
     g.setColour(palette.text);
     g.drawText("Bar " + juce::String(measure_ + 1), ruler.withWidth(grid.getX()).withTrimmedLeft(10), juce::Justification::centredLeft, false);
-    g.setFont(Theme::uiFont(12.0f));
+    g.setFont(Theme::uiFont(14.0f));
     g.setColour(palette.muted);
     const auto beat = kTicksPerQuarter * 4 / juce::jmax(1, header().denominator);
     for (int i = 0; i * beat < header().ticks(); ++i)

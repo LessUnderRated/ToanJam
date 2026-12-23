@@ -98,6 +98,7 @@ HeaderBar::HeaderBar(SongDocument& document, TransportEngine& transport, juce::A
     add(fileButtons_, Icon::redo, "Redo", editRedo);
     add(fileButtons_, Icon::tuner, "Tuner", toolsTuner);
     add(modeButtons_, Icon::edit, "Edit", viewEditor);
+    add(modeButtons_, Icon::measure, "One measure at a time", viewMeasure);
     add(modeButtons_, Icon::view, "Read", viewReader);
     add(modeButtons_, Icon::sheet, "Tabs and chords", viewSheet);
     add(modeButtons_, Icon::highway, "3D", view3D);

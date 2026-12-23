@@ -7,7 +7,7 @@ namespace toanjam
 void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
 {
     commands.addArray({ fileNew, fileOpen, fileSave, fileSaveAs, fileExport, fileMixDown, filePrint, fileLibrary,
-                        editUndo, editRedo, viewEditor, viewReader, viewSheet, view3D, viewHighwayOptions, viewToggleDock, viewFullScreen,
+                        editUndo, editRedo, viewEditor, viewMeasure, viewReader, viewSheet, view3D, viewHighwayOptions, viewToggleDock, viewFullScreen,
                         transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
                         transportLoop, transportLoopStart, transportLoopEnd, transportMetronome, transportCountIn,
                         transportSlower, transportFaster, transportTrainer, transportRecord,
@@ -48,6 +48,7 @@ void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCom
             break;
         case viewEditor: set("Edit", "View", Key::F1Key, 0, viewMode_ == ViewMode::edit); break;
         case viewReader: set("Read", "View", Key::F2Key, 0, viewMode_ == ViewMode::read); break;
+        case viewMeasure: set("Measure", "View", Key::F10Key, 0, viewMode_ == ViewMode::measure); break;
         case viewSheet: set("Tabs and chords", "View", Key::F9Key, 0, viewMode_ == ViewMode::sheet); break;
         case view3D: set("3D highway", "View", Key::F3Key, 0, viewMode_ == ViewMode::highway); break;
         case viewHighwayOptions:
@@ -104,6 +105,7 @@ bool MainComponent::perform(const InvocationInfo& info)
         case editRedo: document_.redo(); break;
         case viewEditor: setViewMode(ViewMode::edit); break;
         case viewReader: setViewMode(ViewMode::read); break;
+        case viewMeasure: setViewMode(ViewMode::measure); break;
         case viewSheet: setViewMode(ViewMode::sheet); break;
         case view3D: setViewMode(ViewMode::highway); break;
         case viewHighwayOptions: showHighwayOptions(); break;
@@ -209,7 +211,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int, const juce::String& name)
         addEditorMenu(CommandMenu::label);
     else if (name == "View")
     {
-        add({ viewEditor, viewReader, viewSheet, view3D, viewHighwayOptions, 0, viewToggleDock, viewFullScreen });
+        add({ viewEditor, viewMeasure, viewReader, viewSheet, view3D, viewHighwayOptions, 0, viewToggleDock, viewFullScreen });
     }
     else if (name == "Track")
     {

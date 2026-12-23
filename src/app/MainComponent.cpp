@@ -5,7 +5,6 @@
 #include "highway/HighwaySettingsPanel.h"
 #include "ingest/CdlcLoader.h"
 #include "modules/FretboardPanel.h"
-#include "modules/MatrixPanel.h"
 #include "modules/MixerPanel.h"
 #include "modules/PianoPanel.h"
 #include "modules/TimelinePanel.h"
@@ -48,6 +47,7 @@ MainComponent::MainComponent(AppSettings& settings)
     , highway_(transport_)
     , viewer_(document_, transport_)
     , sheet_(document_, transport_)
+    , measureView_(document_, transport_)
     , editor_(document_, transport_)
     , library_(settings.dataFolder().getChildFile("library.xml"), SongFiles::readablePatterns(), readLibraryMeta)
     , libraryView_(library_)
@@ -76,6 +76,7 @@ MainComponent::MainComponent(AppSettings& settings)
     addAndMakeVisible(highway_);
     addChildComponent(viewer_);
     addChildComponent(sheet_);
+    addChildComponent(measureView_);
     addChildComponent(editor_);
     addChildComponent(libraryView_);
 
@@ -83,7 +84,6 @@ MainComponent::MainComponent(AppSettings& settings)
     dock_.addPage("Mixer", std::make_unique<MixerPanel>(document_, transport_));
     dock_.addPage("Fretboard", std::make_unique<FretboardPanel>(document_, transport_));
     dock_.addPage("Piano", std::make_unique<PianoPanel>(document_, transport_));
-    dock_.addPage("Measure", std::make_unique<MatrixPanel>(document_, transport_));
     dock_.addPage("Timeline", std::make_unique<TimelinePanel>(document_, transport_));
     effects_.restoreState(settings_.values().getValue("effects"));
     dock_.addPage("Effects", std::make_unique<FxPanel>(effects_, presetSwitcher_, document_, transport_));
@@ -102,7 +102,10 @@ MainComponent::MainComponent(AppSettings& settings)
     dock_.addPage("Plugin host", std::move(pluginPanel));
     plugins_.host().chain()->setPlayHead(&playHead_);
     transport_.setInsert(ChannelId::pluginHost, plugins_.host().chain());
-    dock_.showPage(settings_.values().getIntValue("dockPage", 0));
+    const auto lastPage = settings_.values().getValue("dockPageName");
+    for (int i = 0; i < dock_.numPages(); ++i)
+        if (dock_.pageName(i) == lastPage)
+            dock_.showPage(i);
     dock_.setOpen(settings_.values().getBoolValue("dockOpen", true));
     dock_.onLayoutChanged = [this]
     {
@@ -140,7 +143,7 @@ MainComponent::MainComponent(AppSettings& settings)
 
     document_.addListener(this);
     document_.openSong(makeFixtureSong());
-    setViewMode(static_cast<ViewMode>(juce::jlimit(0, 3, settings_.values().getIntValue("viewMode", static_cast<int>(ViewMode::highway)))));
+    setViewMode(static_cast<ViewMode>(juce::jlimit(0, 4, settings_.values().getIntValue("viewMode", static_cast<int>(ViewMode::highway)))));
     setSize(1280, 800);
     startTimerHz(30);
 
@@ -164,7 +167,7 @@ MainComponent::~MainComponent()
     values.setValue("effects", effects_.saveState());
     values.setValue("lastTrack", static_cast<int>(document_.activeTrackIndex()));
     values.setValue("dockHeight", dock_.openHeight());
-    values.setValue("dockPage", dock_.currentPage());
+    values.setValue("dockPageName", dock_.pageName(dock_.currentPage()));
     values.setValue("dockOpen", dock_.isOpen());
     values.setValue("viewMode", static_cast<int>(viewMode_));
     values.setValue("masterGain", transport_.getChannel(ChannelId::master).gain);
@@ -271,7 +274,8 @@ void MainComponent::timerCallback()
     transportBar_.update();
 
     const auto page = viewer_.isVisible() ? viewer_.visibleMusic() : sheet_.isVisible() ? sheet_.visibleMusic()
-                    : editor_.isVisible() ? editor_.canvas().visibleMusic() : std::nullopt;
+                    : editor_.isVisible() ? editor_.canvas().visibleMusic()
+                    : measureView_.isVisible() ? std::optional(measureView_.visibleMusic()) : std::nullopt;
     overview_.setPageRange(page ? std::optional(timesOf(document_, *page, transport_.getPositionSec())) : std::nullopt);
 
     if (const auto recording = recording_.isActive(); recording != wasRecording_)
@@ -338,6 +342,7 @@ void MainComponent::showLibrary(bool show)
     highway_.setVisible(!show && viewMode_ == ViewMode::highway);
     viewer_.setVisible(!show && viewMode_ == ViewMode::read);
     sheet_.setVisible(!show && viewMode_ == ViewMode::sheet);
+    measureView_.setVisible(!show && viewMode_ == ViewMode::measure);
     editor_.setVisible(!show && viewMode_ == ViewMode::edit);
     if (show)
         libraryView_.focusSearch();
@@ -372,7 +377,7 @@ void MainComponent::resized()
     dock_.setBounds(area.removeFromBottom(juce::jmin(dock_.preferredHeight(), area.getHeight() / 2)));
     transportBar_.setBounds(area.removeFromBottom(kTransportHeight));
     overview_.setBounds(area.removeFromBottom(OverviewBar::kHeight));
-    for (auto* view : std::initializer_list<juce::Component*> { &highway_, &viewer_, &sheet_, &editor_, &libraryView_ })
+    for (auto* view : std::initializer_list<juce::Component*> { &highway_, &viewer_, &sheet_, &measureView_, &editor_, &libraryView_ })
         view->setBounds(area);
 }
 

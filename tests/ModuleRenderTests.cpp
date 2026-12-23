@@ -166,7 +166,7 @@ public:
         {
             MatrixPanel panel(*document_, *transport_);
             setCursor(1, 2);
-            shoot(panel, "matrix-chord", { { 1240, 180 }, { 860, 120 }, { 1240, 390 } });
+            shoot(panel, "matrix-chord", { { 1240, 180 }, { 860, 120 }, { 1240, 390 }, { 1280, 560 } });
             auto values = settings->values();
             values.scaleType = theory::scaleIndex("Natural minor");
             values.entryDuration = { 16 };

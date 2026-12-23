@@ -438,7 +438,8 @@ private:
 
         MatrixPanel matrix(document, transport);
         matrix.setSize(1000, 1100); // tall enough for the whole neck, so nothing scrolls
-        matrix.update(0.0, false);
+        auto resting = 0.0;
+        matrix.update(resting, false);
         Hand hand(matrix);
         const auto middleOf = [&](int tick, int pitch) { return matrix.pointFor(tick + 240, pitch); };
         const auto heard = [&]
@@ -450,46 +451,64 @@ private:
         };
         using Notes = std::vector<std::array<int, 3>>;
 
+        beginTest("matrix: pausing or jumping stays with the music, editing stays with the cursor");
+        const auto barTime = [&](int bar) { return document.timeline()[static_cast<std::size_t>(bar)].startSec + 0.1; };
+        matrix.update(barTime(2), true);
+        expectEquals(matrix.visibleMusic().from.measureIndex, 2);
+        matrix.update(barTime(2) + 0.01, false);
+        matrix.update(barTime(2) + 0.01, false);
+        expectEquals(matrix.visibleMusic().from.measureIndex, 2);
+        expectEquals(document.cursor().measure, 2);
+        matrix.update(barTime(3), false);
+        expectEquals(matrix.visibleMusic().from.measureIndex, 3);
+        auto first = document.cursor();
+        first.measure = 0;
+        first.beat = 0;
+        document.setCursor(first);
+        resting = barTime(3);
+        matrix.update(resting, false);
+        expectEquals(matrix.visibleMusic().from.measureIndex, 0);
+
         beginTest("matrix: click adds a note on the grid");
         hand.click(middleOf(960, 60));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 960, 480, 60 } });
         expectEquals(document.cursor().beat, 1);
 
         beginTest("matrix: dragging moves in time and pitch as one undo step");
         hand.drag(middleOf(960, 60), middleOf(1920, 64));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 1920, 480, 64 } });
         expect(document.undo());
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 960, 480, 60 } });
         expect(document.redo());
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
 
         beginTest("matrix: the right edge resizes");
         const auto edge = matrix.pointFor(2400, 64);
         hand.drag({ edge.x - 3.0f, edge.y }, matrix.pointFor(3360, 64));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 1920, 1440, 64 } });
 
         beginTest("matrix: a note dragged across another leaves it alone");
         hand.click(middleOf(0, 64));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 0, 480, 64 }, { 1920, 1440, 64 } });
         hand.press(middleOf(0, 64));
         hand.dragTo(middleOf(1920, 64));
         hand.dragTo(middleOf(3360, 64));
         hand.release();
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 1920, 1440, 64 }, { 3360, 480, 64 } });
 
         beginTest("matrix: double click and Delete remove");
         hand.doubleClick(middleOf(3360, 64));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard() == Notes { { 1920, 1440, 64 } });
         hand.click(middleOf(1920, 64));
         expect(matrix.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
-        matrix.update(0.0, false);
+        matrix.update(resting, false);
         expect(heard().empty());
 
         beginTest("matrix: any mix of gestures leaves a full, valid measure");
@@ -499,13 +518,13 @@ private:
             values.entryDuration = std::array { Duration { 4 }, Duration { 8 }, Duration { 16 }, Duration { 8, 0, 3, 2 }, Duration { 8, 1 } }
                 [static_cast<std::size_t>(random.nextInt(5))];
             settings->set(values);
-            matrix.update(0.0, false);
+            matrix.update(resting, false);
             const auto somewhere = [&] { return matrix.pointFor(random.nextInt(3840), 40 + random.nextInt(48)); };
             if (random.nextInt(6) == 0)
                 hand.doubleClick(somewhere());
             else
                 hand.drag(somewhere(), somewhere());
-            matrix.update(0.0, false);
+            matrix.update(resting, false);
             const auto& beats = voice(document).beats;
             if (!beats.empty())
                 expectEquals(startTickOf(voice(document), static_cast<int>(beats.size())), 3840);
