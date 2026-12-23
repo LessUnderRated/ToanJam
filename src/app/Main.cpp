@@ -17,7 +17,7 @@ public:
         , content_(settings)
     {
         setUsingNativeTitleBar(true);
-        setMenuBar(&content_, 26);
+        setMenuBar(&content_, 30);
         setContentNonOwned(&content_, true);
         setResizable(true, true);
         setResizeLimits(860, 560, 16384, 16384);

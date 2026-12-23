@@ -198,22 +198,22 @@ juce::Font Theme::getTextButtonFont(juce::TextButton&, int buttonHeight)
 
 juce::Font Theme::getComboBoxFont(juce::ComboBox& box)
 {
-    return uiFont(box.getHeight() < 22 ? 12.0f : 13.0f);
+    return uiFont(box.getHeight() < 22 ? 12.0f : 14.0f);
 }
 
 juce::Font Theme::getPopupMenuFont()
 {
-    return uiFont(13.0f);
+    return uiFont(17.0f);
 }
 
 juce::Font Theme::getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&)
 {
-    return uiFont(13.0f);
+    return uiFont(16.0f);
 }
 
 int Theme::getDefaultMenuBarHeight()
 {
-    return 28;
+    return 30;
 }
 
 int Theme::getSliderThumbRadius(juce::Slider&)
@@ -356,6 +356,27 @@ void Theme::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int hei
     g.fillRect(juce::Rectangle<float>(midX - 6.0f, sliderPos - 1.0f, 12.0f, 2.0f));
 }
 
+void Theme::getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardHeight, int& width, int& height)
+{
+    LookAndFeel_V4::getIdealPopupMenuItemSize(text, isSeparator, standardHeight, width, height);
+    if (!isSeparator)
+        height = juce::jmax(height, 30);
+}
+
+// JUCE writes shortcuts too small to read.
+void Theme::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
+                              bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcut,
+                              const juce::Drawable* icon, const juce::Colour* textColour)
+{
+    LookAndFeel_V4::drawPopupMenuItem(g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, {}, icon, textColour);
+    if (isSeparator || shortcut.isEmpty())
+        return;
+    const auto colour = isHighlighted && isActive ? palette_.onAccent : palette_.muted;
+    g.setColour(colour.withMultipliedAlpha(isActive ? 1.0f : 0.5f));
+    g.setFont(uiFont(15.0f));
+    g.drawText(shortcut, area.withTrimmedRight(10), juce::Justification::centredRight, true);
+}
+
 void Theme::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
     g.fillAll(palette_.surface);
@@ -378,7 +399,7 @@ void Theme::drawMenuBarItem(juce::Graphics& g, int width, int height, int, const
     if (active)
         g.fillAll(palette_.hover);
 
-    g.setFont(uiFont(13.0f));
+    g.setFont(uiFont(16.0f));
     g.setColour(palette_.text);
     g.drawText(itemText, 0, 0, width, height, juce::Justification::centred, false);
 }
