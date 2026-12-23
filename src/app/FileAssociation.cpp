@@ -17,9 +17,7 @@ void associatePsarcFiles()
 #if JUCE_WINDOWS
     const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
     const auto quotedCommand = "\"" + exe.getFullPathName() + "\" \"%1\"";
-    const auto iconFile = exe.getSiblingFile("ToanJam.ico");
-    const auto iconValue = iconFile.existsAsFile() ? iconFile.getFullPathName()
-                                                   : exe.getFullPathName() + ",0";
+    const auto iconValue = exe.getFullPathName() + ",0";
 
     // Windows keeps an earlier "always open with" choice here, and it wins over ours.
     juce::WindowsRegistry::deleteKey(

@@ -145,11 +145,13 @@ struct ScoreTrack
     bool operator==(const ScoreTrack&) const = default;
 };
 
-// Pins a measure to a moment in the backing audio.
+// Pins a place in the score to a moment in the backing audio. With repeats, points for
+// the same measure belong to its passes in order.
 struct SyncPoint
 {
     int measureIndex = 0;
     double audioSec = 0.0;
+    int tick = 0; // from the start of the measure
 
     bool operator==(const SyncPoint&) const = default;
 };
