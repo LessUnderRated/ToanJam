@@ -434,9 +434,8 @@ void TimelinePanel::mouseDrag(const juce::MouseEvent& event)
             {
                 return pinMeasure(score, document_.timeline(), measure, draggedBarSec_, event.mods.isShiftDown());
             }, mergeId_);
-            for (const auto& pin : document_.score()->syncPoints)
-                if (pin.measureIndex == measure)
-                    draggedBarSec_ = pin.audioSec; // held between its neighbours
+            // The bar may have been held back by the ones around it.
+            draggedBarSec_ = pinnedTime(*document_.score(), measure).value_or(draggedBarSec_);
             repaint();
             break;
         }
@@ -649,7 +648,7 @@ void TimelinePanel::drawBarNumbers(juce::Graphics& g) const
         if (x > static_cast<float>(getWidth()))
             break;
         const auto measure = timeline[i].measureIndex;
-        const auto pinned = aligning && isPinned(*document_.score(), measure);
+        const auto pinned = aligning && pinnedTime(*document_.score(), measure).has_value();
         const auto active = aligning && (static_cast<int>(i) == hoverBar_ || static_cast<int>(i) == draggedBar_);
         if (active)
         {

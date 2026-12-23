@@ -40,6 +40,7 @@ public:
 
     // Shows a detected pitch, or lets the last one fade when there is none.
     void show(const PitchEstimate& estimate, double elapsedSec);
+    const std::optional<TunerReading>& reading() const { return reading_; }
 
     void paint(juce::Graphics& g) override;
     void resized() override;

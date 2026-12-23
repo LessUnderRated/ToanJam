@@ -181,7 +181,25 @@ private:
         expect(pinMeasure(score, timeline, 2, 4.5, true));
         expectWithinAbsoluteError(score.syncPoints[2].audioSec, 12.5, 1.0e-9);
         expect(unpinMeasure(score, 2));
-        expect(!isPinned(score, 2) && isPinned(score, 6));
+        expect(!pinnedTime(score, 2) && pinnedTime(score, 6));
+
+        beginTest("beats pinned inside the bars around a moved one stretch with it");
+        constexpr auto half = kTicksPerQuarter * 2;
+        score.syncPoints = { { 0, 0.0 }, { 1, 2.0 }, { 1, 3.0, half }, { 2, 4.0 }, { 2, 5.0, half }, { 3, 6.0 } };
+        expect(pinMeasure(score, timeline, 2, 4.4));
+        const std::vector<double> stretched { 0.0, 2.0, 3.2, 4.4, 5.2, 6.0 };
+        for (std::size_t i = 0; i < stretched.size(); ++i)
+            expectWithinAbsoluteError(score.syncPoints[i].audioSec, stretched[i], 1.0e-9);
+        expectEquals(static_cast<int>(score.syncPoints.size()), 6);
+
+        beginTest("the music lands where its bars were pinned");
+        SongDocument document;
+        document.openScore(makeEmptyScore(8));
+        document.edit("Pin", [&](Score& s) { pinMeasure(s, document.timeline(), 4, 8.8); });
+        expectWithinAbsoluteError(document.timeline()[0].startSec, 0.0, 1.0e-6);
+        expectWithinAbsoluteError(document.timeline()[2].startSec, 4.4, 1.0e-6);
+        expectWithinAbsoluteError(document.timeline()[4].startSec, 8.8, 1.0e-6);
+        expectWithinAbsoluteError(document.timeline()[5].startSec, 11.0, 1.0e-6); // and carries on at that pace
 
         beginTest("tap tempo averages an unsteady hand");
         TapTempo taps;
@@ -198,9 +216,16 @@ private:
         score = makeEmptyScore(4);
         score.measures[1].numerator = 6;
         score.measures[1].denominator = 8;
-        expect(applyTapTempo(score, compileScore(score).timeline, 1, { 80.0, 2.2 }));
+        expect(applyTapTempo(score, compileScore(score).timeline, 1, { 80.0, 2.2, 3 }));
         expectWithinAbsoluteError(*score.measures[1].tempoBpm, 120.0, 1.0e-9); // dotted quarters
-        expect(isPinned(score, 1));
+        expectWithinAbsoluteError(*pinnedTime(score, 1), 2.2, 1.0e-9);
+
+        beginTest("bars after the tapped ones keep the tapped tempo");
+        score = makeEmptyScore(12);
+        expect(applyTapTempo(score, compileScore(score).timeline, 2, { 100.0, 5.0, 9 }));
+        const auto tapped = compileScore(score).timeline;
+        for (int bar = 2; bar < 12; ++bar)
+            expectWithinAbsoluteError(tapped[static_cast<std::size_t>(bar)].startSec, 5.0 + (bar - 2) * 2.4, 1.0e-6);
     }
 
     void testMeterAndFader()
@@ -251,12 +276,44 @@ private:
         smoother.add(146.8);
         expectWithinAbsoluteError(smoother.add(146.8), 146.8, 1.0e-6);
 
-        beginTest("live samples reach the tuner in any block size");
+        beginTest("live samples become a reading, and stale ones do not");
         SongDocument document;
+        document.edit("Capo", [](Score& score) { score.tracks[0].capo = 1; });
         TunerComponent tuner(document);
-        std::vector<float> block(441);
-        for (int i = 0; i < 300; ++i) // more than the queue holds: nobody is reading while hidden
-            tuner.pushSamples(block.data(), static_cast<int>(block.size()), 44100.0);
+        const auto play = [&tuner](double frequency, double seconds)
+        {
+            // Uneven blocks, as drivers deliver them.
+            std::vector<float> block(441);
+            auto phase = 0.0;
+            for (int i = 0; i < juce::roundToInt(seconds * 100.0); ++i)
+            {
+                for (auto& sample : block)
+                    sample = 0.2f * static_cast<float>(std::sin(phase += juce::MathConstants<double>::twoPi * frequency / 44100.0));
+                tuner.pushSamples(block.data(), 100, 44100.0);
+                tuner.pushSamples(block.data() + 100, 341, 44100.0);
+            }
+        };
+        play(98.0, 3.0); // more than the queue holds: nobody reads while the tuner is hidden
+
+        juce::Component window;
+        window.setBounds(-20000, -20000, 50, 50);
+        window.addAndMakeVisible(tuner);
+        window.addToDesktop(juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowIgnoresKeyPresses
+                            | juce::ComponentPeer::windowIgnoresMouseClicks);
+        window.setVisible(true);
+        expect(!tuner.reading().has_value(), "old sound must not show");
+        play(146.0, 0.3);
+        tuner.setVisible(false); // showing it again takes the next look at the queue
+        tuner.setVisible(true);
+        expect(tuner.reading().has_value());
+        if (const auto reading = tuner.reading())
+        {
+            expectEquals(reading->stringIndex, 2); // D string, a semitone up at the capo
+            expectEquals(reading->midi, 51);
+            expectWithinAbsoluteError(reading->cents, 1200.0 * std::log2(146.0 / 155.563), 0.5);
+        }
+        window.removeFromDesktop();
+        window.removeChildComponent(&tuner);
     }
 
     void testTrainerRates()
