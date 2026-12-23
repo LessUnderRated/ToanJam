@@ -3,6 +3,7 @@
 #include "app/FileAssociation.h"
 #include "app/ToolWindow.h"
 #include "ingest/CdlcLoader.h"
+#include "library/SongPicker.h"
 #include "modules/FretboardPanel.h"
 #include "modules/MatrixPanel.h"
 #include "modules/MixerPanel.h"
@@ -25,6 +26,11 @@ constexpr int kTransportHeight = 48;
 bool isSongFile(const juce::File& file)
 {
     return file.hasFileExtension("psarc");
+}
+
+bool isAudioFile(const juce::File& file)
+{
+    return file.hasFileExtension("wav;mp3;ogg;flac;aif;aiff;wma;m4a");
 }
 
 void readLibraryMeta(const juce::File& file, LibraryEntry& entry)
@@ -135,21 +141,70 @@ void MainComponent::openFile(const juce::File& file)
         updateTitle();
         loader_.addJob([safe = juce::Component::SafePointer(this), file, request]
         {
-            auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file));
-            juce::MessageManager::callAsync([safe, file, request, result]
+            auto list = std::make_shared<ingest::CdlcSongList>(ingest::listCdlcSongs(file));
+            juce::MessageManager::callAsync([safe, file, request, list]
             {
                 if (safe == nullptr || safe->openRequest_ != request)
                     return;
-                safe->finishOpening([safe, file, result]
-                {
-                    safe->document_.openSong(std::move(result->song), file);
-                    safe->settings_.addRecentFile(file);
-                    if (!result->audioError.empty())
-                        safe->showError("No audio", result->audioError);
-                }, result->error);
+                if (list->songs.size() < 2)
+                    return safe->loadArchive(file, {});
+
+                std::vector<SongPicker::Choice> choices;
+                for (const auto& song : list->songs)
+                    choices.push_back({ juce::String::fromUTF8(song.title.c_str()), juce::String::fromUTF8(song.artist.c_str()) });
+                safe->loading_ = false;
+                safe->updateTitle();
+                SongPicker::show(file.getFileNameWithoutExtension(), std::move(choices), *safe,
+                                 [safe, file, list](std::size_t index)
+                                 {
+                                     if (safe != nullptr)
+                                         safe->loadArchive(file, list->songs[index].key);
+                                 });
             });
         });
     });
+}
+
+void MainComponent::loadArchive(const juce::File& file, const std::string& songKey)
+{
+    const auto request = ++openRequest_;
+    loading_ = true;
+    updateTitle();
+    loader_.addJob([safe = juce::Component::SafePointer(this), file, songKey, request]
+    {
+        auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file, songKey));
+        juce::MessageManager::callAsync([safe, file, request, result]
+        {
+            if (safe == nullptr || safe->openRequest_ != request)
+                return;
+            safe->finishOpening([safe, file, result]
+            {
+                safe->document_.openSong(std::move(result->song), file);
+                safe->settings_.addRecentFile(file);
+                if (!result->audioError.empty())
+                    safe->showError("No audio", result->audioError);
+            }, result->error);
+        });
+    });
+}
+
+void MainComponent::setBackingTrack(const juce::File& file)
+{
+    document_.edit("Set backing track", [&](Score& score)
+    {
+        score.backingAudioPath = file.getFullPathName().toStdString();
+    });
+}
+
+void MainComponent::loadBackingTrack()
+{
+    const auto path = document_.song()->backingAudioPath.value_or(std::string());
+    if (path == backingPath_)
+        return;
+    backingPath_ = path;
+    transport_.loadBackingFile(path);
+    if (!path.empty() && !transport_.hasBackingAudio())
+        showError("Could not play the backing track", juce::File(juce::String::fromUTF8(path.c_str())).getFileName());
 }
 
 void MainComponent::finishOpening(std::function<void()> apply, const juce::String& error)
@@ -204,7 +259,10 @@ void MainComponent::showError(const juce::String& title, const juce::String& mes
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
-    return std::any_of(files.begin(), files.end(), [](const auto& path) { return isSongFile(juce::File(path)); });
+    return std::any_of(files.begin(), files.end(), [](const auto& path)
+    {
+        return isSongFile(juce::File(path)) || isAudioFile(juce::File(path));
+    });
 }
 
 void MainComponent::filesDropped(const juce::StringArray& files, int, int)
@@ -212,6 +270,9 @@ void MainComponent::filesDropped(const juce::StringArray& files, int, int)
     for (const auto& path : files)
         if (isSongFile(juce::File(path)))
             return openFile(juce::File(path));
+    for (const auto& path : files)
+        if (isAudioFile(juce::File(path)))
+            return setBackingTrack(juce::File(path));
 }
 
 // ---------------------------------------------------------------- Document
@@ -222,7 +283,7 @@ void MainComponent::songReplaced()
     transport_.stop();
     transport_.clearLoop();
     transport_.setSong(song);
-    transport_.loadBackingFile(song->backingAudioPath.value_or(std::string()));
+    loadBackingTrack();
     highway_.setSong(song);
     highway_.setActiveTrackIndex(document_.activeTrackIndex());
     header_.refreshSong();
@@ -234,6 +295,7 @@ void MainComponent::songReplaced()
 void MainComponent::songEdited()
 {
     transport_.setSong(document_.song());
+    loadBackingTrack();
     highway_.setSong(document_.song());
     header_.refreshSong();
     commands_.commandStatusChanged();
