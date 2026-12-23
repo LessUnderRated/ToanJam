@@ -1,0 +1,32 @@
+# Song content and anything extracted from it is never committed
+*.psarc
+*.sng
+*.wem
+*.ogg
+*.mp3
+*.wav
+*.flac
+*.gp
+*.gp3
+*.gp4
+*.gp5
+*.gpx
+*.ptb
+*.tg
+/songs/
+/Rocksmith*/
+
+# Local-only material
+/references/
+/tools/
+*.md
+
+# Build output
+/build*/
+/out/
+.vs/
+.vscode/
+.idea/
+.claude/
+*.user
+__pycache__/
