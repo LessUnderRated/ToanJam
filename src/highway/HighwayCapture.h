@@ -4,7 +4,7 @@
 
 #include <JuceHeader.h>
 
-#include "audio/TransportEngine.h"
+#include "audio/AudioTypes.h"
 #include "highway/HighwaySettings.h"
 #include "song/SongTypes.h"
 

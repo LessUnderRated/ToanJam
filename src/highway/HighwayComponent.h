@@ -10,7 +10,6 @@
 #include "highway/GlPipeline.h"
 #include "highway/HighwayScene.h"
 #include "highway/HighwaySettings.h"
-#include "highway/PlayheadClock.h"
 #include "highway/PreparedSong.h"
 #include "song/SongTypes.h"
 
@@ -38,11 +37,13 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    // What the render thread draws from. Swapped whole; the lock only covers the copy.
+    // What the render thread draws from, besides the position it asks the transport for
+    // itself. Swapped whole; the lock only covers the copy.
     struct Shared
     {
         std::shared_ptr<const highway::PreparedSong> song = std::make_shared<highway::PreparedSong>();
         HighwaySettings settings;
+        LoopRegion loop;
     };
 
     void prepare();
@@ -60,8 +61,8 @@ private:
     std::shared_ptr<const highway::PreparedSong> prepared_ = std::make_shared<highway::PreparedSong>();
     std::size_t trackIndex_ = 0;
     HighwaySettings settings_;
+    LoopRegion loop_;
     double seenPositionSec_ = -1.0;
-    LoopRegion seenLoop_;
     double awakeUntilSec_ = 0.0;
     bool awake_ = true;
 
@@ -71,7 +72,6 @@ private:
     // Render thread
     std::optional<highway::HighwayScene> scene_;
     highway::GlPipeline pipeline_;
-    highway::PlayheadClock clock_;
     highway::CameraRig cameraRig_;
     std::shared_ptr<const highway::PreparedSong> framedSong_; // the one the camera last looked at
     double lastFrameSec_ = 0.0;

@@ -1,14 +1,11 @@
 #include <JuceHeader.h>
 
-#include <random>
-
 #include "HighwayAudit.h"
 #include "HighwayDemoSong.h"
 #include "app/Theme.h"
 #include "highway/Camera.h"
 #include "highway/HighwayCapture.h"
 #include "highway/HighwaySettingsPanel.h"
-#include "highway/PlayheadClock.h"
 #include "highway/PreparedSong.h"
 #include "highway/SceneLayout.h"
 
@@ -29,7 +26,6 @@ public:
         testHandAndLabels();
         testAwkwardSongs();
         testBends();
-        testClock();
         testCamera();
         testStillPictures();
         testNumbers();
@@ -210,52 +206,6 @@ private:
                     expect((bendPush(*prepared, settings, strings - 1) > 0.0f) == thickIsAbove);
                     expect((bendPush(*prepared, settings, 0) > 0.0f) != thickIsAbove);
                 }
-    }
-
-    void testClock()
-    {
-        beginTest("the playhead moves evenly and stays with the audio");
-        std::mt19937 random(7);
-        std::uniform_real_distribution<double> jitter(-0.002, 0.002);
-        for (const auto rate : { 0.5, 1.0, 1.5 })
-            for (const auto frameSec : { 1.0 / 60.0, 1.0 / 144.0 })
-            {
-                PlayheadClock clock;
-                constexpr double kBlock = 480.0 / 48000.0;
-                auto reading = 0.0;
-                auto nextTimer = 0.0;
-                auto previous = clock.advance(0.0, 0.0, true, rate);
-                auto worstStep = 0.0;
-                auto worstError = 0.0;
-                for (auto now = frameSec; now < 120.0; now += frameSec)
-                {
-                    while (nextTimer <= now) // a 60 Hz timer that reads the start of the current audio block
-                    {
-                        reading = std::floor(nextTimer / kBlock) * kBlock * rate;
-                        nextTimer += 1.0 / 60.0 + jitter(random);
-                    }
-                    const auto shown = clock.advance(now, reading, true, rate);
-                    if (now > 1.0)
-                    {
-                        worstStep = std::max(worstStep, std::abs(shown - previous - frameSec * rate));
-                        worstError = std::max(worstError, std::abs(shown - now * rate));
-                    }
-                    previous = shown;
-                }
-                expect(worstStep < 0.0016 * rate, "uneven by " + juce::String(worstStep * 1000.0, 2) + " ms");
-                expect(worstError < 0.030 * rate, "off by " + juce::String(worstError * 1000.0, 1) + " ms");
-            }
-
-        beginTest("seeking is immediate, pausing exact, and a stalled transport is not outrun");
-        PlayheadClock clock;
-        auto now = 0.0;
-        for (int i = 0; i < 60; ++i, now += 0.016)
-            clock.advance(now, now, true, 1.0);
-        expectEquals(clock.advance(now, 90.0, true, 1.0), 90.0);
-        for (int i = 0; i < 60; ++i, now += 0.016)
-            clock.advance(now, 90.0, true, 1.0);
-        expect(clock.advance(now, 90.0, true, 1.0) <= 90.11);
-        expectEquals(clock.advance(now, 12.5, false, 1.0), 12.5);
     }
 
     void testCamera()

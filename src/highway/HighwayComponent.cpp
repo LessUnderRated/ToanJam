@@ -66,7 +66,7 @@ void HighwayComponent::prepare()
 
 void HighwayComponent::publish()
 {
-    Shared next { prepared_, settings_ };
+    Shared next { prepared_, settings_, loop_ };
     {
         const juce::SpinLock::ScopedLockType lock(sharedLock_);
         std::swap(shared_, next);
@@ -93,12 +93,16 @@ void HighwayComponent::timerCallback()
     transport_.advanceFrame(); // the one place that drives the transport
 
     const auto position = transport_.getPositionSec();
-    const auto loop = transport_.getLoopRegion();
-    if (transport_.isPlaying() || position != seenPositionSec_ || loop.startSec != seenLoop_.startSec
-        || loop.endSec != seenLoop_.endSec || loop.enabled != seenLoop_.enabled)
+    if (transport_.isPlaying() || position != seenPositionSec_)
         wake();
     seenPositionSec_ = position;
-    seenLoop_ = loop;
+
+    const auto loop = transport_.getLoopRegion();
+    if (loop.startSec != loop_.startSec || loop.endSec != loop_.endSec || loop.enabled != loop_.enabled)
+    {
+        loop_ = loop;
+        publish();
+    }
 
     if (awake_ && clockSec() > awakeUntilSec_)
     {
@@ -136,11 +140,10 @@ void HighwayComponent::renderOpenGL()
     highway::FrameState frame;
     frame.width = juce::jmax(1, juce::roundToInt(scale * getWidth()));
     frame.height = juce::jmax(1, juce::roundToInt(scale * getHeight()));
-    frame.loop = transport_.getLoopRegion();
+    frame.loop = shared.loop;
+    frame.playheadSec = transport_.getPositionSec();
     frame.playbackRate = transport_.getPlaybackRate();
     frame.countInBeats = transport_.getCountInBeatsRemaining();
-    frame.playheadSec = clock_.advance(now, transport_.getPositionSec(),
-                                       transport_.isPlaying() && frame.countInBeats == 0, frame.playbackRate);
 
     const auto& track = shared.song->track;
     const highway::SceneLayout layout(track.stringCount, track.fretCount, shared.settings);
