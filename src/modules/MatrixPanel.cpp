@@ -288,6 +288,8 @@ void MatrixPanel::playbackMoved(double positionSec, bool playing)
         restingSec_.reset();
     if (x == playheadX_)
         return;
+    if (playheadX_ < 0.0f)
+        repaint(); // the cursor column goes as a whole, not where the playhead passes
     for (const auto edge : { std::exchange(playheadX_, x), x })
         if (edge >= 0.0f)
             repaint(juce::roundToInt(edge) - 2, PanelToolbar::kHeight, 5, getHeight());
