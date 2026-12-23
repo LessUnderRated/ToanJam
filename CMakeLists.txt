@@ -56,6 +56,7 @@ target_compile_definitions(ToanJamCore
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_USE_OGGVORBIS=1
+        $<$<BOOL:${WIN32}>:JUCE_ASIO=1>
         JUCE_STANDALONE_APPLICATION=1
         _USE_MATH_DEFINES
     INTERFACE
@@ -90,21 +91,16 @@ target_precompile_headers(ToanJamCore PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE
 juce_add_gui_app(ToanJam
     PRODUCT_NAME "ToanJam"
     COMPANY_NAME "ToanJam"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/ToanJam.png"
-    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/ToanJam.png"
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 target_sources(ToanJam PRIVATE src/app/Main.cpp)
+if(WIN32)
+    target_sources(ToanJam PRIVATE src/app/ToanJam.rc)
+endif()
 target_compile_definitions(ToanJam PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:ToanJam,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:ToanJam,JUCE_VERSION>")
 target_link_libraries(ToanJam PRIVATE ToanJamCore)
-
-add_custom_command(TARGET ToanJam POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/ToanJam.ico"
-        "$<TARGET_FILE_DIR:ToanJam>/ToanJam.ico"
-    COMMENT "Copy ToanJam.ico next to the executable for .psarc file icons")
 
 option(TOANJAM_BUILD_TESTS "Build the unit tests" ON)
 if(TOANJAM_BUILD_TESTS)

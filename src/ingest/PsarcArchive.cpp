@@ -5,11 +5,7 @@
 #include "ingest/ZlibInflate.h"
 
 #include <algorithm>
-#include <cstring>
-#include <fstream>
 #include <stdexcept>
-
-#include <juce_cryptography/juce_cryptography.h>
 
 namespace toanjam::ingest
 {
@@ -17,271 +13,152 @@ namespace toanjam::ingest
 namespace
 {
 
-std::vector<std::uint8_t> readFileBytes(const std::string& path)
+constexpr std::uint32_t kHeaderSize = 32;
+constexpr std::uint32_t kEntrySize = 30;
+constexpr std::uint32_t kEncryptedTocFlag = 4;
+constexpr std::uint32_t kLargestHint = 1u << 24;
+
+// Block sizes are stored in just enough bytes to hold the largest one.
+std::size_t blockSizeWidth(std::uint32_t blockSize)
 {
-    std::ifstream input(path, std::ios::binary);
-    if (!input)
-        throw std::runtime_error("Failed to open PSARC: " + path);
-
-    input.seekg(0, std::ios::end);
-    const auto size = input.tellg();
-    input.seekg(0, std::ios::beg);
-
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    input.read(reinterpret_cast<char*>(bytes.data()), size);
-    return bytes;
+    std::size_t width = 1;
+    for (std::uint64_t limit = 256; limit < blockSize; limit *= 256)
+        ++width;
+    return width;
 }
 
-std::vector<std::uint8_t> md5Digest(const std::string& name)
+bool looksDeflated(const std::vector<std::uint8_t>& block)
 {
-    if (name.empty())
-        return std::vector<std::uint8_t>(16, 0);
-
-    juce::MD5 md5(name.c_str(), static_cast<int>(name.size()));
-    const auto block = md5.getRawChecksumData();
-    const auto* data = static_cast<const std::uint8_t*>(block.getData());
-    return std::vector<std::uint8_t>(data, data + block.getSize());
+    return block.size() >= 2 && block[0] == 0x78 && block[1] == 0xDA;
 }
 
-bool hasZlibHeader(const std::uint8_t* data, std::size_t size)
+std::vector<std::string> splitLines(const std::vector<std::uint8_t>& text)
 {
-    if (size < 2)
-        return false;
+    juce::StringArray lines;
+    lines.addLines(juce::String::fromUTF8(reinterpret_cast<const char*>(text.data()), static_cast<int>(text.size())));
+    lines.removeEmptyStrings();
 
-    const auto header = static_cast<std::uint16_t>(data[0]) << 8 | static_cast<std::uint16_t>(data[1]);
-    return header == 0x78DA;
-}
-
-int getZType(std::uint32_t blockSizeAlloc)
-{
-    int zType = 1;
-    std::uint32_t num = 256;
-
-    while (num < blockSizeAlloc)
-    {
-        num *= 256;
-        ++zType;
-    }
-
-    return zType;
-}
-
-std::vector<std::string> parseManifest(const std::vector<std::uint8_t>& data)
-{
-    std::vector<std::string> lines;
-    std::string current;
-
-    for (const auto byte : data)
-    {
-        if (byte == '\n')
-        {
-            if (!current.empty())
-                lines.push_back(current);
-            current.clear();
-        }
-        else if (byte != '\r')
-        {
-            current.push_back(static_cast<char>(byte));
-        }
-    }
-
-    if (!current.empty())
-        lines.push_back(current);
-
-    return lines;
-}
-
-std::string normalisePath(const std::string& path)
-{
-    std::string out = path;
-    std::replace(out.begin(), out.end(), '\\', '/');
-    return out;
+    std::vector<std::string> names;
+    for (const auto& line : lines)
+        names.push_back(line.replaceCharacter('\\', '/').toStdString());
+    return names;
 }
 
 } // namespace
 
-PsarcArchive PsarcArchive::openFile(const std::string& path)
+PsarcArchive::PsarcArchive(const juce::File& file) : stream_(file.createInputStream())
 {
-    PsarcArchive archive;
-    archive.fileData_ = readFileBytes(path);
+    if (stream_ == nullptr)
+        throw std::runtime_error("Could not open " + file.getFullPathName().toStdString());
 
-    ByteReader reader(archive.fileData_);
-    const auto magic = reader.readBytes(4);
-    if (std::string(magic.begin(), magic.end()) != "PSAR")
-        throw std::runtime_error("Invalid PSARC magic");
+    const auto headerBytes = read(0, kHeaderSize);
+    ByteReader header(headerBytes);
+    if (header.readFixedString(4) != "PSAR")
+        throw std::runtime_error("Not a Rocksmith song archive");
+    header.skip(4); // version
+    if (header.readFixedString(4) != "zlib")
+        throw std::runtime_error("Unsupported archive compression");
 
-    reader.skip(2); // version major
-    reader.skip(2); // version minor
-    const auto compression = reader.readBytes(4);
-    if (std::string(compression.begin(), compression.end()) != "zlib")
-        throw std::runtime_error("Unsupported PSARC compression");
+    const auto tocEnd = header.readU32BE();
+    const auto entrySize = header.readU32BE();
+    const auto entryCount = header.readU32BE();
+    blockSize_ = header.readU32BE();
+    const auto encrypted = header.readU32BE() == kEncryptedTocFlag;
+    if (tocEnd < kHeaderSize || entrySize != kEntrySize || entryCount == 0 || blockSize_ == 0)
+        throw std::runtime_error("Damaged archive header");
 
-    const auto tocLength = reader.readU32BE();
-    const auto tocEntrySize = reader.readU32BE();
-    const auto tocEntryCount = reader.readU32BE();
-    archive.blockSizeAlloc_ = reader.readU32BE();
-    const auto archiveFlags = reader.readU32BE();
+    auto tocBytes = read(kHeaderSize, tocEnd - kHeaderSize);
+    if (encrypted)
+        tocBytes = decryptPsarcToc(tocBytes);
 
-    const auto tocSize = tocLength - 32;
-    std::vector<std::uint8_t> tocBytes;
-
-    if (archiveFlags == 4)
+    ByteReader toc(tocBytes);
+    std::vector<Entry> entries;
+    entries.reserve(std::min<std::size_t>(entryCount, tocBytes.size() / kEntrySize));
+    for (std::uint32_t i = 0; i < entryCount; ++i)
     {
-        const auto encrypted = reader.readBytes(tocSize);
-        tocBytes = aesCfbDecryptPsarcToc(encrypted);
-    }
-    else
-    {
-        tocBytes = reader.readBytes(tocSize);
-    }
-
-    ByteReader tocReader(tocBytes);
-    for (std::uint32_t i = 0; i < tocEntryCount; ++i)
-    {
-        PsarcEntry entry;
-        entry.nameDigest = tocReader.readBytes(16);
-        entry.zIndexBegin = tocReader.readU32BE();
-        entry.length = tocReader.readU40BE();
-        entry.offset = tocReader.readU40BE();
-        entry.id = static_cast<int>(i);
-        archive.entries_.push_back(std::move(entry));
+        toc.skip(16); // MD5 of the name; the name list is in the same order
+        Entry entry;
+        entry.firstBlock = toc.readU32BE();
+        entry.length = toc.readBE(5);
+        entry.offset = toc.readBE(5);
+        entries.push_back(entry);
     }
 
-    const auto zType = getZType(archive.blockSizeAlloc_);
-    const auto blockSizeTableLength = tocSize - static_cast<int>(tocEntryCount * tocEntrySize);
-    const auto blockSizeCount = static_cast<std::size_t>(blockSizeTableLength / zType);
+    const auto width = blockSizeWidth(blockSize_);
+    while (toc.remaining() >= width)
+        blockSizes_.push_back(static_cast<std::uint32_t>(toc.readBE(width)));
 
-    for (std::size_t i = 0; i < blockSizeCount; ++i)
-    {
-        switch (zType)
-        {
-            case 2: archive.blockSizes_.push_back(tocReader.readU16BE()); break;
-            case 3: archive.blockSizes_.push_back(tocReader.readU24BE()); break;
-            case 4: archive.blockSizes_.push_back(tocReader.readU32BE()); break;
-            default: throw std::runtime_error("Unexpected PSARC zType");
-        }
-    }
-
-    if (archive.entries_.empty())
-        throw std::runtime_error("PSARC has no entries");
-
-    const auto manifestData = archive.inflateEntry(archive.entries_.front());
-    archive.manifest_ = parseManifest(manifestData);
-    archive.entries_.erase(archive.entries_.begin());
-
-    return archive;
+    // The first entry has no name: it is the list of names for the others.
+    names_ = splitLines(inflate(entries.front()));
+    entries_.assign(entries.begin() + 1, entries.end());
 }
 
-int PsarcArchive::findEntryIndex(const std::string& name) const
+const PsarcArchive::Entry* PsarcArchive::find(const std::string& name) const
 {
-    const auto digest = md5Digest(name);
-    for (std::size_t i = 0; i < entries_.size(); ++i)
-    {
-        if (entries_[i].nameDigest == digest)
-            return static_cast<int>(i);
-    }
-
-    const auto normalised = normalisePath(name);
-    for (std::size_t i = 0; i < manifest_.size(); ++i)
-    {
-        if (normalisePath(manifest_[i]) == normalised)
-            return static_cast<int>(i);
-    }
-
-    return -1;
+    const auto index = static_cast<std::size_t>(std::find(names_.begin(), names_.end(), name) - names_.begin());
+    return index < std::min(names_.size(), entries_.size()) ? &entries_[index] : nullptr;
 }
 
-std::vector<std::uint8_t> PsarcArchive::inflateEntry(const PsarcEntry& entry) const
+std::uint64_t PsarcArchive::length(const std::string& name) const
+{
+    const auto* entry = find(name);
+    return entry != nullptr ? entry->length : 0;
+}
+
+std::vector<std::uint8_t> PsarcArchive::extract(const std::string& name)
+{
+    const auto* entry = find(name);
+    if (entry == nullptr)
+        throw std::runtime_error("Archive has no file named " + name);
+    return inflate(*entry);
+}
+
+std::vector<std::uint8_t> PsarcArchive::read(std::uint64_t offset, std::uint64_t size)
+{
+    const auto total = static_cast<std::uint64_t>(stream_->getTotalLength());
+    if (offset > total || size > total - offset || size > 0x7fffffff)
+        throw std::runtime_error("Archive is cut short");
+
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    if (!stream_->setPosition(static_cast<juce::int64>(offset))
+        || stream_->read(bytes.data(), static_cast<int>(size)) != static_cast<int>(size))
+        throw std::runtime_error("Could not read the archive");
+    return bytes;
+}
+
+std::vector<std::uint8_t> PsarcArchive::inflate(const Entry& entry)
 {
     std::vector<std::uint8_t> output;
-    output.reserve(static_cast<std::size_t>(entry.length));
+    output.reserve(static_cast<std::size_t>(
+        std::min<std::uint64_t>(entry.length, static_cast<std::uint64_t>(stream_->getTotalLength()) * 8)));
 
-    std::size_t zIndex = entry.zIndexBegin;
-    std::size_t fileOffset = static_cast<std::size_t>(entry.offset);
-
-    while (output.size() < entry.length)
+    auto offset = entry.offset;
+    for (std::size_t block = entry.firstBlock; output.size() < entry.length; ++block)
     {
-        if (zIndex >= blockSizes_.size())
-            throw std::runtime_error("PSARC block index out of range");
+        if (block >= blockSizes_.size())
+            throw std::runtime_error("Damaged archive block table");
 
-        const auto blockSize = blockSizes_[zIndex];
-        const auto chunkSize = blockSize == 0 ? blockSizeAlloc_ : blockSize;
+        const auto storedSize = blockSizes_[block] == 0 ? blockSize_ : blockSizes_[block];
+        auto bytes = read(offset, storedSize);
+        offset += storedSize;
 
-        if (fileOffset + chunkSize > fileData_.size())
-            throw std::runtime_error("PSARC block read out of range");
-
-        const auto* chunk = fileData_.data() + fileOffset;
-        fileOffset += chunkSize;
-
-        if (blockSize == 0)
-        {
-            output.insert(output.end(), chunk, chunk + blockSizeAlloc_);
-        }
-        else if (hasZlibHeader(chunk, chunkSize))
+        // Nothing marks a block as compressed, and a raw WEM block can start with the same two
+        // bytes as a zlib stream. A block that does not inflate is therefore raw.
+        if (looksDeflated(bytes))
         {
             try
             {
-                const auto inflated = zlibInflate({ chunk, chunkSize });
-                output.insert(output.end(), inflated.begin(), inflated.end());
+                bytes = zlibInflate(bytes, std::min(blockSize_, kLargestHint));
             }
-            catch (...)
+            catch (const std::runtime_error&)
             {
-                output.insert(output.end(), chunk, chunk + chunkSize);
             }
         }
-        else
-        {
-            output.insert(output.end(), chunk, chunk + chunkSize);
-        }
-
-        ++zIndex;
+        output.insert(output.end(), bytes.begin(), bytes.end());
     }
 
-    if (output.size() > entry.length)
-        output.resize(static_cast<std::size_t>(entry.length));
-
+    output.resize(static_cast<std::size_t>(entry.length));
     return output;
-}
-
-std::vector<std::uint8_t> PsarcArchive::extractByName(const std::string& name) const
-{
-    const auto index = findEntryIndex(name);
-    if (index < 0)
-        throw std::runtime_error("PSARC entry not found: " + name);
-
-    return inflateEntry(entries_[static_cast<std::size_t>(index)]);
-}
-
-std::optional<std::string> PsarcArchive::findFirst(const std::string& needle) const
-{
-    for (const auto& path : manifest_)
-    {
-        if (path.find(needle) != std::string::npos)
-            return path;
-    }
-
-    return std::nullopt;
-}
-
-std::vector<std::string> PsarcArchive::findAll(const std::string& needle) const
-{
-    std::vector<std::string> matches;
-    for (const auto& path : manifest_)
-    {
-        if (path.find(needle) != std::string::npos)
-            matches.push_back(path);
-    }
-
-    return matches;
-}
-
-std::uint64_t PsarcArchive::uncompressedLength(const std::string& name) const
-{
-    const auto index = findEntryIndex(name);
-    if (index < 0)
-        return 0;
-
-    return entries_[static_cast<std::size_t>(index)].length;
 }
 
 } // namespace toanjam::ingest

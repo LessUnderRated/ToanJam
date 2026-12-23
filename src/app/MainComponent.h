@@ -10,6 +10,8 @@
 #include "app/TransportBar.h"
 #include "highway/HighwayComponent.h"
 #include "library/LibraryComponent.h"
+#include "modules/OverviewBar.h"
+#include "modules/PanelSettings.h"
 
 namespace toanjam
 {
@@ -65,6 +67,13 @@ private:
     void seekByMeasures(int count);
     void setLoopEdge(bool start);
     void stepTrack(int delta);
+    void loadPanelSettings();
+    void savePanelSettings();
+    // Opens the window for a tool, building it the first time; closes it if it is showing.
+    void toggleTool(juce::CommandID command);
+    std::unique_ptr<juce::Component> makeTool(juce::CommandID command);
+    bool isToolShowing(juce::CommandID command) const;
+    void insertChord(const ScoreChord& chord);
 
     AppSettings& settings_;
     Theme theme_;
@@ -75,6 +84,8 @@ private:
 
     HeaderBar header_;
     TransportBar transportBar_;
+    juce::SharedResourcePointer<PanelSettings> panelSettings_;
+    OverviewBar overview_;
     BottomDock dock_;
     HighwayComponent highway_;
     SongLibrary library_;
@@ -85,6 +96,7 @@ private:
     int openRequest_ = 0; // only the newest request may replace the song
     bool loading_ = false;
     std::unique_ptr<juce::FileChooser> chooser_;
+    std::map<juce::CommandID, std::unique_ptr<juce::DocumentWindow>> tools_;
 };
 
 } // namespace toanjam
