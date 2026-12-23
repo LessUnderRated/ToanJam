@@ -23,6 +23,7 @@ public:
 
     void newSong();
     void open(const juce::File& file);
+    void openLast(); // the song and track of the last time, if it is still there
     void chooseAndOpen();
     void save();
     void saveAs();
@@ -46,10 +47,11 @@ private:
     class MixdownJob;
 
     void setBusy(bool busy);
+    void openTabFileOrArchive(const juce::File& file);
     void openArchive(const juce::File& file);
     void loadArchive(const juce::File& file, const std::string& songKey);
     void openTabFile(const juce::File& file);
-    void finishOpening(const juce::File& file);
+    void finishOpening(const juce::File& file, const std::string& songKey = {});
     bool writeProject(const juce::File& file);
     void saveAsThen(std::function<void()> saved);
     juce::File suggestedFile(const juce::String& extension) const;
@@ -64,6 +66,7 @@ private:
     juce::ThreadPool loader_ { juce::ThreadPoolOptions {}.withThreadName("Song loader").withNumberOfThreads(1) };
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<MixdownJob> mixdown_;
+    int trackToShow_ = -1; // once the song that is loading is open
     int request_ = 0; // only the newest request may replace the song
     bool busy_ = false;
 

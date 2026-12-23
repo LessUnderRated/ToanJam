@@ -17,8 +17,15 @@ struct Palette
     juce::Colour accent;
     juce::Colour onAccent;
     juce::Colour record;
+    juce::Colour highlight = kDefaultHighlight; // what was played, soloed channels
+    juce::Colour mute = kDefaultMute;           // muted channels, MIDI
 
-    static const juce::Colour kDefaultAccent; // turquoise green
+    static const juce::Colour kDefaultAccent;    // turquoise green
+    static const juce::Colour kDefaultHighlight; // yellow, also the colour of a track that has none of its own
+    static const juce::Colour kDefaultMute;      // orange
+
+    static juce::Colour inkOn(juce::Colour surface); // for writing
+    juce::Colour ofTrack(juce::uint32 argb) const;
 
     static Palette dark();
     static Palette light();
@@ -33,6 +40,8 @@ public:
 
     void setDark(bool dark);
     bool isDark() const { return dark_; }
+    void setHighlight(juce::Colour colour);
+    void setMute(juce::Colour colour);
     void setAccent(juce::Colour colour);
     juce::Colour accent() const { return accent_; } // as chosen, before it was fitted to the palette
     const Palette& palette() const { return palette_; }
@@ -92,6 +101,8 @@ private:
 
     bool dark_ = true;
     juce::Colour accent_ = Palette::kDefaultAccent;
+    juce::Colour highlight_ = Palette::kDefaultHighlight;
+    juce::Colour mute_ = Palette::kDefaultMute;
     Palette palette_;
 };
 

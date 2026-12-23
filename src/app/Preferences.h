@@ -47,6 +47,7 @@ public:
     // changed gets the index into choices.
     void addChoice(const juce::String& text, const juce::StringArray& choices, int selected, std::function<void(int)> changed);
     void addButton(const juce::String& text, const juce::String& button, std::function<void()> clicked);
+    void addColour(const juce::String& text, juce::Colour colour, juce::Colour original, std::function<void(juce::Colour)> changed);
     void addText(const juce::String& text);
 
     void resized() override;

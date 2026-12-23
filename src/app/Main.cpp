@@ -59,7 +59,8 @@ public:
             toanjam::runPluginScan(commandLine);
         settings_ = std::make_unique<toanjam::AppSettings>();
         window_ = std::make_unique<MainWindow>(*settings_);
-        openFrom(commandLine);
+        if (!openFrom(commandLine))
+            window_->content().openLastSong();
     }
 
     void shutdown() override
@@ -86,7 +87,7 @@ public:
     }
 
 private:
-    void openFrom(const juce::String& commandLine)
+    bool openFrom(const juce::String& commandLine)
     {
         const juce::ArgumentList arguments("ToanJam", commandLine);
         for (const auto& argument : arguments.arguments)
@@ -94,8 +95,12 @@ private:
             if (argument.isOption())
                 continue;
             if (const auto file = argument.resolveAsFile(); file.existsAsFile())
-                return window_->content().openFile(file);
+            {
+                window_->content().openFile(file);
+                return true;
+            }
         }
+        return false;
     }
 
     std::unique_ptr<toanjam::AppSettings> settings_;

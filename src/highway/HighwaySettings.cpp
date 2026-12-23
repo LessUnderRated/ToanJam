@@ -15,6 +15,7 @@ void visitFields(Settings& s, Visit&& visit)
     visit("noteTransparency", s.noteTransparency, 0.0f, HighwaySettings::kMaxTransparency);
     visit("stringTransparency", s.stringTransparency, 0.0f, HighwaySettings::kMaxTransparency);
     visit("camera", s.camera, HighwayCamera::still, HighwayCamera::followHand);
+    visit("backdrop", s.backdrop, HighwayBackdrop::stars, HighwayBackdrop::none);
     visit("glow", s.glow, HighwayGlow::none, HighwayGlow::soft);
     visit("visibleSeconds", s.visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds);
     visit("leftHanded", s.leftHanded, false, true);

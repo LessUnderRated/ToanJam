@@ -119,7 +119,7 @@ public:
 class StateButton final : public juce::Button
 {
 public:
-    StateButton(const juce::String& text, const juce::String& tooltip, juce::Colour on) : juce::Button(tooltip), text_(text), on_(on)
+    StateButton(const juce::String& text, const juce::String& tooltip, juce::Colour Palette::*on) : juce::Button(tooltip), text_(text), on_(on)
     {
         setClickingTogglesState(true);
         setTooltip(tooltip);
@@ -130,16 +130,16 @@ public:
     {
         const auto& palette = Theme::of(*this);
         const auto on = getToggleState();
-        g.setColour(on ? on_ : (highlighted ? palette.hover : palette.raised));
+        g.setColour(on ? palette.*on_ : (highlighted ? palette.hover : palette.raised));
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-        g.setColour(on ? juce::Colour(0xff17130a) : palette.muted);
+        g.setColour(on ? Palette::inkOn(palette.*on_) : palette.muted);
         g.setFont(Theme::uiFont(12.0f, true));
         g.drawText(text_, getLocalBounds(), juce::Justification::centred, false);
     }
 
 private:
     const juce::String text_;
-    const juce::Colour on_;
+    juce::Colour Palette::*const on_;
 };
 } // namespace
 
@@ -260,8 +260,8 @@ private:
     PanKnob pan_;
     Fader fader_;
     LevelMeter meter_;
-    StateButton mute_ { "M", "Mute", juce::Colour(0xffe5873d) };
-    StateButton solo_ { "S", "Solo", juce::Colour(0xffe5c84b) };
+    StateButton mute_ { "M", "Mute", &Palette::mute };
+    StateButton solo_ { "S", "Solo", &Palette::highlight };
     juce::Rectangle<int> readout_;
     juce::Rectangle<int> panReadout_;
 };
@@ -302,7 +302,7 @@ void MixerPanel::contentChanged()
     }
     const auto first = channels_.size() - trackStrips_;
     for (std::size_t i = 0; i < tracks.size(); ++i)
-        channels_[first + i]->setLook(juce::String::fromUTF8(tracks[i].name.c_str()), juce::Colour(tracks[i].colourArgb).withAlpha(1.0f),
+        channels_[first + i]->setLook(juce::String::fromUTF8(tracks[i].name.c_str()), Theme::of(*this).ofTrack(tracks[i].colourArgb),
                                       i == document_.activeTrackIndex());
 }
 

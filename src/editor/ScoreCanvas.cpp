@@ -13,10 +13,6 @@ constexpr float kRowPadding = 16.0f; // above and below the active track
 constexpr int kTileWidth = 640;
 constexpr double kEase = 12.0;
 
-juce::Colour trackColour(const ScoreTrack& track)
-{
-    return juce::Colour(track.colourArgb).withAlpha(1.0f);
-}
 } // namespace
 
 ScoreCanvas::ScoreCanvas(EditorController& controller)
@@ -498,7 +494,7 @@ void ScoreCanvas::paintStrip(juce::Graphics& g, std::size_t index, juce::Rectang
 {
     const auto& palette = Theme::of(*this);
     const auto& track = controller_.score().tracks[index];
-    const auto colour = trackColour(track);
+    const auto colour = palette.ofTrack(track.colourArgb);
     const auto area = row.toFloat().reduced(0.0f, 4.0f).withTrimmedBottom(1.0f);
     const auto strings = juce::jmax(1, static_cast<int>(track.tuningMidi.size()));
     const auto lane = (area.getHeight() - 6.0f) / static_cast<float>(strings);

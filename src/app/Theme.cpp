@@ -12,6 +12,8 @@ bool hasFlag(const juce::Component& c, const juce::Identifier& name)
 } // namespace
 
 const juce::Colour Palette::kDefaultAccent { 0xff1fcfa8 };
+const juce::Colour Palette::kDefaultHighlight { 0xfffdd31b };
+const juce::Colour Palette::kDefaultMute { 0xffe5873d };
 
 namespace
 {
@@ -36,8 +38,19 @@ void Palette::setAccent(juce::Colour colour)
                              ? juce::Colours::white : juce::Colours::black;
     for (int i = 0; i < 20 && contrastBetween(accent, background) < kLeastContrast; ++i)
         accent = accent.interpolatedWith(towards, 0.1f);
+    onAccent = inkOn(accent);
+}
+
+juce::Colour Palette::inkOn(juce::Colour surface)
+{
     const juce::Colour ink(0xff04121f);
-    onAccent = contrastBetween(accent, ink) >= contrastBetween(accent, juce::Colours::white) ? ink : juce::Colours::white;
+    return contrastBetween(surface, ink) >= contrastBetween(surface, juce::Colours::white) ? ink : juce::Colours::white;
+}
+
+juce::Colour Palette::ofTrack(juce::uint32 argb) const
+{
+    const auto colour = juce::Colour(argb).withAlpha(1.0f);
+    return colour == kDefaultHighlight ? highlight : colour;
 }
 
 Palette Palette::dark()
@@ -66,7 +79,21 @@ void Theme::setDark(bool dark)
     dark_ = dark;
     palette_ = dark ? Palette::dark() : Palette::light();
     palette_.setAccent(accent_);
+    palette_.highlight = highlight_;
+    palette_.mute = mute_;
     applyColours();
+}
+
+void Theme::setHighlight(juce::Colour colour)
+{
+    highlight_ = colour.withAlpha(1.0f);
+    setDark(dark_);
+}
+
+void Theme::setMute(juce::Colour colour)
+{
+    mute_ = colour.withAlpha(1.0f);
+    setDark(dark_);
 }
 
 void Theme::setAccent(juce::Colour colour)

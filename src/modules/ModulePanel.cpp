@@ -153,7 +153,7 @@ juce::String ModulePanel::labelFor(int pitch, const std::vector<int>& sounding) 
 juce::Colour ModulePanel::trackColour() const
 {
     const auto* track = activeTrack();
-    return juce::Colour(track != nullptr ? track->colourArgb : 0xfffdd31b).withAlpha(1.0f);
+    return track != nullptr ? Theme::of(*this).ofTrack(track->colourArgb) : Theme::of(*this).highlight;
 }
 
 } // namespace toanjam

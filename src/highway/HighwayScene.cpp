@@ -112,6 +112,7 @@ void HighwayScene::build(const PreparedSong& song, const HighwaySettings& settin
 {
     const SceneLayout layout(song.track.stringCount, song.track.fretCount, settings);
     style_ = &styleOf(settings.look);
+    backdrop_ = settings.backdrop;
     camera_ = Camera(frame.view, poseFor(settings), static_cast<float>(frame.width) / static_cast<float>(frame.height),
                      static_cast<float>(frame.height));
     const SceneContext context { song, song.track, settings, *style_, frame, layout, camera_ };

@@ -26,6 +26,7 @@ uniform float time;
 uniform vec3 sky;
 uniform vec3 skyGlow;
 uniform float starlight;
+uniform float snowfall;
 
 float hash(vec2 p)
 {
@@ -45,6 +46,18 @@ float stars(vec2 p, float density)
     return step(1.0 - density, lucky) * smoothstep(size + 0.02, size * 0.3, d) * twinkle;
 }
 
+// One layer of flakes. Each sways on its own as it comes down.
+float snow(vec2 p, float cells, float speed, float size, float layer)
+{
+    p = p * cells + vec2(layer * 17.3, time * speed * cells);
+    vec2 cell = floor(p);
+    float own = hash(cell + layer);
+    vec2 spot = vec2(0.3 + 0.4 * hash(cell + 5.7 + layer), 0.3 + 0.4 * hash(cell + 23.1 + layer));
+    spot.x += 0.16 * sin(time * (0.5 + own) + 6.28 * own);
+    float radius = size * (0.6 + 0.7 * own);
+    return step(0.35, own) * (1.0 - smoothstep(radius * 0.35, radius, length(fract(p) - spot)));
+}
+
 void main()
 {
     vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
@@ -54,6 +67,13 @@ void main()
         float light = stars((p + vec2(shift * 0.004, 0.0)) * 19.0, 0.20) * 0.09
                     + stars((p + vec2(shift * 0.008, 0.0)) * 10.0 + 50.0, 0.12) * 0.20;
         colour += vec3(0.62, 0.80, 1.0) * light * starlight;
+    }
+    if (snowfall > 0.0)
+    {
+        float flakes = snow(p + vec2(shift * 0.004, 0.0), 26.0, 0.030, 0.060, 1.0) * 0.035
+                     + snow(p + vec2(shift * 0.007, 0.0), 16.0, 0.050, 0.055, 2.0) * 0.065
+                     + snow(p + vec2(shift * 0.011, 0.0), 10.0, 0.080, 0.048, 3.0) * 0.10;
+        colour += vec3(0.80, 0.90, 1.0) * flakes * snowfall;
     }
     result = vec4(colour, 1.0);
 }

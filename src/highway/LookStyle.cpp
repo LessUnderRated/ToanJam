@@ -11,7 +11,6 @@ const LookStyle& styleOf(HighwayLook look)
         false,
         { 0.0009f, 0.0012f, 0.0018f },
         { 0.0016f, 0.0028f, 0.0045f },
-        1.0f,
         { 0.0137f, 0.2542f, 0.2623f, 0.53f },
         { 0.275f, 0.366f, 0.434f, 0.020f },
     };
@@ -21,7 +20,6 @@ const LookStyle& styleOf(HighwayLook look)
         true,
         { 0.0015f, 0.0033f, 0.0052f },
         { 0.0020f, 0.0050f, 0.0085f },
-        0.0f,
         { 0.0140f, 0.1080f, 0.0980f, 0.55f },
         { 0.275f, 0.366f, 0.434f, 0.042f },
     };

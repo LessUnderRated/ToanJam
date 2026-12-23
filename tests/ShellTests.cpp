@@ -3,7 +3,13 @@
 #include "app/MainComponent.h"
 #include "app/Preferences.h"
 #include "library/SongPicker.h"
+#include "formats/ScoreFormats.h"
 #include "song/FixtureSong.h"
+
+namespace juce::detail
+{
+bool dispatchNextMessageOnSystemQueue(bool returnIfNoPendingMessages); // what JUCE's own message loop calls
+}
 
 namespace toanjam
 {
@@ -105,6 +111,7 @@ public:
             folder.getSiblingFile("toanjam-drop-test").withFileExtension(extension).deleteFile();
 
         testPluginSession();
+        testLastSong();
 
         beginTest("picking a song from a pack searches title and artist together");
         SongPicker picker({ { "First Song", "Band One" }, { "Second Song", "Band One" }, { "First Light", "Other" } }, [](std::size_t) {});
@@ -151,6 +158,60 @@ public:
     }
 
 private:
+    void testLastSong()
+    {
+        beginTest("the last song and its track are back after a restart");
+        const juce::TemporaryFile temp;
+        const auto folder = temp.getFile();
+        folder.createDirectory();
+        auto score = makeEmptyScore(2);
+        score.title = "Second visit";
+        score.tracks.push_back(score.tracks.front());
+        const auto song = folder.getChildFile("song.gp5");
+        expect(exportScore(score, song).wasOk());
+
+        struct Session
+        {
+            explicit Session(const juce::File& folder)
+                : settings(folder.getChildFile("test.settings")), transport(TransportEngine::Output::manual), files(document, transport, settings, owner) {}
+            bool waitFor(const juce::String& title)
+            {
+                const auto end = juce::Time::getMillisecondCounter() + 10000;
+                while (juce::String(document.song()->title) != title && juce::Time::getMillisecondCounter() < end)
+                {
+                    while (juce::detail::dispatchNextMessageOnSystemQueue(true)) {}
+                    juce::Thread::sleep(5);
+                }
+                return juce::String(document.song()->title) == title;
+            }
+            AppSettings settings;
+            SongDocument document;
+            TransportEngine transport;
+            juce::Component owner;
+            SongFiles files;
+        };
+        {
+            Session first(folder);
+            first.files.openLast(); // nothing to open yet
+            first.files.open(song);
+            expect(first.waitFor("Second visit"));
+            first.settings.values().setValue("lastTrack", 1); // the window does this as it closes
+        }
+        {
+            Session second(folder);
+            second.files.openLast();
+            expect(second.waitFor("Second visit"));
+            expectEquals(static_cast<int>(second.document.activeTrackIndex()), 1);
+        }
+        song.deleteFile();
+        {
+            Session third(folder);
+            third.files.openLast();
+            expect(!third.files.isBusy(), "a song that is gone is left alone");
+        }
+        folder.deleteRecursively();
+    }
+
     void testPluginSession()
     {
         const juce::TemporaryFile temp;

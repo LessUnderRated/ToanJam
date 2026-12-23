@@ -63,8 +63,9 @@ HighwaySettingsPanel::HighwaySettingsPanel(const HighwaySettings& settings)
     addChoice("Camera moves", &HighwaySettings::camera, { "Never", "With the hand" });
     rows_.back().startsGroup = true;
     addSlider("Notes visible", &HighwaySettings::visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds, true);
-    addChoice("Glow", &HighwaySettings::glow, { "None", "Soft" });
+    addChoice("Background", &HighwaySettings::backdrop, { "Stars", "Snow", "None" });
     rows_.back().startsGroup = true;
+    addChoice("Glow", &HighwaySettings::glow, { "None", "Soft" });
     addSwitch("Colour-blind safe colours", &HighwaySettings::colourBlindPalette);
     addSwitch("Show the other guitar", &HighwaySettings::ghostNotes);
     addSlider("Grid brightness", &HighwaySettings::gridBrightness, 0.0f, 2.0f, false);

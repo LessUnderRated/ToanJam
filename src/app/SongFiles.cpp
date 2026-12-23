@@ -179,10 +179,8 @@ void SongFiles::open(const juce::File& file)
 {
     whenSafeToClose([this, file]
     {
-        if (file.hasFileExtension("psarc"))
-            openArchive(file);
-        else
-            openTabFile(file);
+        trackToShow_ = -1;
+        openTabFileOrArchive(file);
     });
 }
 
@@ -193,10 +191,38 @@ void SongFiles::chooseAndOpen()
            [this](const juce::File& file) { open(file); });
 }
 
-void SongFiles::finishOpening(const juce::File& file)
+void SongFiles::openLast()
+{
+    auto& values = settings_.values();
+    const auto path = values.getValue("lastSong");
+    if (path.isEmpty() || !juce::File(path).existsAsFile())
+        return;
+    trackToShow_ = values.getIntValue("lastTrack", 0);
+    const juce::File file(path);
+    if (const auto key = values.getValue("lastSongKey"); key.isNotEmpty())
+        loadArchive(file, key.toStdString());
+    else
+        openTabFileOrArchive(file);
+}
+
+void SongFiles::openTabFileOrArchive(const juce::File& file)
+{
+    if (file.hasFileExtension("psarc"))
+        openArchive(file);
+    else
+        openTabFile(file);
+}
+
+void SongFiles::finishOpening(const juce::File& file, const std::string& songKey)
 {
     if (file != juce::File())
+    {
         settings_.addRecentFile(file);
+        settings_.values().setValue("lastSong", file.getFullPathName());
+        settings_.values().setValue("lastSongKey", text(songKey));
+    }
+    if (const auto track = std::exchange(trackToShow_, -1); track >= 0 && track < static_cast<int>(document_.song()->tracks.size()))
+        document_.setActiveTrackIndex(static_cast<std::size_t>(track));
     setBusy(false);
     if (onOpened)
         onOpened();
@@ -237,7 +263,7 @@ void SongFiles::loadArchive(const juce::File& file, const std::string& songKey)
     loader_.addJob([weak = juce::WeakReference(this), file, songKey, request]
     {
         auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file, songKey));
-        juce::MessageManager::callAsync([weak, file, request, result]
+        juce::MessageManager::callAsync([weak, file, songKey, request, result]
         {
             if (weak == nullptr || weak->request_ != request)
                 return;
@@ -247,7 +273,7 @@ void SongFiles::loadArchive(const juce::File& file, const std::string& songKey)
                 return weak->showMessage(juce::MessageBoxIconType::WarningIcon, "Could not open the song", text(result->error));
             }
             weak->document_.openSong(std::move(result->song), file);
-            weak->finishOpening(file);
+            weak->finishOpening(file, songKey);
             if (!result->audioError.empty())
                 weak->showMessage(juce::MessageBoxIconType::InfoIcon, "No audio", text(result->audioError));
         });
@@ -341,6 +367,8 @@ bool SongFiles::writeProject(const juce::File& file)
     }
     document_.markSaved(file);
     settings_.addRecentFile(file);
+    settings_.values().setValue("lastSong", file.getFullPathName());
+    settings_.values().setValue("lastSongKey", juce::String());
     setBusy(false); // the title shows whether there are changes
     return true;
 }

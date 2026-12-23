@@ -145,7 +145,7 @@ void TrackListComponent::paintRow(juce::Graphics& g, std::size_t index)
         g.setColour(palette.raised);
         g.fillRect(area);
     }
-    g.setColour(juce::Colour(track.colourArgb).withAlpha(1.0f));
+    g.setColour(palette.ofTrack(track.colourArgb));
     g.fillRect(area.withWidth(4).reduced(0, active ? 0 : 1));
 
     g.setColour(palette.text);

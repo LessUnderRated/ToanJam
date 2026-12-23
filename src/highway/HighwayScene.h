@@ -38,10 +38,12 @@ public:
     const Camera& camera() const { return camera_; }
     const TextAtlas& atlas() const { return atlas_; }
     const LookStyle& style() const { return *style_; }
+    HighwayBackdrop backdrop() const { return backdrop_; }
 
 private:
     TextAtlas atlas_;
     const LookStyle* style_ = &styleOf(HighwayLook::stage);
+    HighwayBackdrop backdrop_ = HighwayBackdrop::stars;
     Camera camera_ { {}, {}, 1.0f, 1.0f };
     Mesh<FlatVertex> board_;
     Mesh<SolidVertex> tiles_;

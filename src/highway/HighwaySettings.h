@@ -23,6 +23,13 @@ enum class HighwayCamera
     followHand
 };
 
+enum class HighwayBackdrop
+{
+    stars,
+    snow, // falls while the song plays
+    none
+};
+
 enum class HighwayGlow
 {
     none,
@@ -47,6 +54,7 @@ struct HighwaySettings
     bool lowStringAtBottom = false;
     HighwayCamera camera = HighwayCamera::still;
     float visibleSeconds = 4.0f; // note speed: time from the horizon to the strings
+    HighwayBackdrop backdrop = HighwayBackdrop::stars;
     HighwayGlow glow = HighwayGlow::none;
     bool colourBlindPalette = false;
     bool ghostNotes = false; // show the partner guitar part faintly

@@ -52,6 +52,7 @@ HighwaySettings settingsFrom(const juce::StringArray& arguments)
     settings.cameraHeight = arguments.contains("high") ? HighwayCameraHeight::high : HighwayCameraHeight::low;
     settings.camera = arguments.contains("follow") ? HighwayCamera::followHand : HighwayCamera::still;
     settings.glow = arguments.contains("glow") ? HighwayGlow::soft : HighwayGlow::none;
+    settings.backdrop = arguments.contains("snow") ? HighwayBackdrop::snow : HighwayBackdrop::stars;
     settings.leftHanded = arguments.contains("left");
     settings.lowStringAtBottom = arguments.contains("invert");
     settings.colourBlindPalette = arguments.contains("colourblind");

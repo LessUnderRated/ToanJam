@@ -1,5 +1,6 @@
 #include "app/Preferences.h"
 
+#include "app/ColourButton.h"
 #include "app/Theme.h"
 
 namespace toanjam
@@ -127,6 +128,11 @@ void SettingsPage::addButton(const juce::String& text, const juce::String& name,
     auto button = std::make_unique<juce::TextButton>(name);
     button->onClick = std::move(clicked);
     add({ makeLabel(text), std::move(button), 36, 190 });
+}
+
+void SettingsPage::addColour(const juce::String& text, juce::Colour colour, juce::Colour original, std::function<void(juce::Colour)> changed)
+{
+    add({ makeLabel(text), std::make_unique<ColourButton>(text, colour, original, std::move(changed)), 36, 190 });
 }
 
 void SettingsPage::addText(const juce::String& text)

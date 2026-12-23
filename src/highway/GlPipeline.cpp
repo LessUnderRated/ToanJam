@@ -240,7 +240,8 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame)
     glUniform1f(uniform("shift"), scene.camera().eye().x);
     glUniform3f(uniform("sky"), style.sky.r, style.sky.g, style.sky.b);
     glUniform3f(uniform("skyGlow"), style.skyGlow.r, style.skyGlow.g, style.skyGlow.b);
-    glUniform1f(uniform("starlight"), style.stars);
+    glUniform1f(uniform("starlight"), scene.backdrop() == HighwayBackdrop::stars ? 1.0f : 0.0f);
+    glUniform1f(uniform("snowfall"), scene.backdrop() == HighwayBackdrop::snow ? 1.0f : 0.0f);
     glUniform1f(uniform("time"), static_cast<float>(std::fmod(frame.playheadSec, 1000.0)));
     drawScreen();
 

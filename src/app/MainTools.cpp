@@ -17,37 +17,6 @@ namespace toanjam
 namespace
 {
 constexpr auto kPluginsPage = "Plugins";
-
-struct Accent
-{
-    const char* name;
-    juce::uint32 argb;
-};
-constexpr Accent kAccents[] {
-    { "Turquoise", 0xff1fcfa8 }, { "Blue", 0xff3d9bff }, { "Green", 0xff57c75f }, { "Yellow", 0xffe5c84b },
-    { "Orange", 0xffe5873d }, { "Red", 0xfff0605f }, { "Pink", 0xfff06ba8 }, { "Purple", 0xffa98bff },
-};
-
-// Any colour at all; the window follows while it is dragged.
-class AccentPicker final : public juce::ColourSelector,
-                           private juce::ChangeListener
-{
-public:
-    AccentPicker(juce::Colour start, std::function<void(juce::Colour)> picked)
-        : ColourSelector(showColourAtTop | editableColour | showColourspace)
-        , picked_(std::move(picked))
-    {
-        setCurrentColour(start, juce::dontSendNotification);
-        setSize(260, 280);
-        addChangeListener(this);
-    }
-    ~AccentPicker() override { removeChangeListener(this); }
-
-private:
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { picked_(getCurrentColour()); }
-
-    std::function<void(juce::Colour)> picked_;
-};
 }
 
 void MainComponent::loadPanelSettings()
@@ -112,25 +81,10 @@ std::unique_ptr<juce::Component> MainComponent::makePreferences()
     auto general = std::make_unique<SettingsPage>();
     general->addHeading("Appearance");
     general->addChoice("Theme", { "Dark", "Light" }, theme_.isDark() ? 0 : 1, [this](int index) { setDarkTheme(index == 0); });
-    juce::StringArray accents;
-    auto accent = -1;
-    for (const auto& preset : kAccents)
-    {
-        if (theme_.accent() == juce::Colour(preset.argb))
-            accent = accents.size();
-        accents.add(preset.name);
-    }
-    if (accent < 0)
-    {
-        accent = accents.size();
-        accents.add("Custom");
-    }
-    general->addChoice("Accent colour", accents, accent, [this](int index)
-    {
-        if (index < static_cast<int>(std::size(kAccents)))
-            setAccent(juce::Colour(kAccents[index].argb));
-    });
-    general->addButton("Any other accent colour", "Choose...", [this] { chooseAccent(); });
+    const auto& palette = theme_.palette();
+    general->addColour("Accent colour", theme_.accent(), Palette::kDefaultAccent, [this](auto colour) { setColour(&Theme::setAccent, "accentColour", colour); });
+    general->addColour("Yellow parts", palette.highlight, Palette::kDefaultHighlight, [this](auto colour) { setColour(&Theme::setHighlight, "highlightColour", colour); });
+    general->addColour("Orange parts", palette.mute, Palette::kDefaultMute, [this](auto colour) { setColour(&Theme::setMute, "muteColour", colour); });
     general->addHeading("Instrument");
     general->addSwitch("Left-handed fretboard and piano tools", panelSettings_->values().leftHanded, [this](bool on)
     {
@@ -185,23 +139,11 @@ void MainComponent::setDarkTheme(bool dark)
     applyTheme();
 }
 
-void MainComponent::setAccent(juce::Colour colour)
+void MainComponent::setColour(void (Theme::*set)(juce::Colour), const juce::String& key, juce::Colour colour)
 {
-    theme_.setAccent(colour);
-    settings_.values().setValue("accentColour", colour.toString());
+    (theme_.*set)(colour);
+    settings_.values().setValue(key, colour.toString());
     applyTheme();
-}
-
-void MainComponent::chooseAccent()
-{
-    auto picker = std::make_unique<AccentPicker>(theme_.accent(), [safe = juce::Component::SafePointer(this)](juce::Colour colour)
-    {
-        if (safe != nullptr)
-            safe->setAccent(colour);
-    });
-    picker->setLookAndFeel(&theme_);
-    const auto anchor = toolWindow(optionsPreferences).getScreenBounds();
-    juce::CallOutBox::launchAsynchronously(std::move(picker), anchor.withSizeKeepingCentre(1, 1), nullptr).setAlwaysOnTop(true);
 }
 
 void MainComponent::applyTheme()

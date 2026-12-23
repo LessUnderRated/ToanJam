@@ -213,6 +213,15 @@ private:
 
     void testAccent()
     {
+        beginTest("the yellow and the orange can be changed; tracks with a colour of their own keep it");
+        Theme tinted;
+        tinted.setHighlight(juce::Colours::pink);
+        tinted.setMute(juce::Colours::navy);
+        tinted.setDark(false);
+        expect(tinted.palette().ofTrack(0xfffdd31b) == juce::Colours::pink);
+        expect(tinted.palette().ofTrack(0xff123456) == juce::Colour(0xff123456));
+        expect(tinted.palette().mute == juce::Colours::navy && Palette::inkOn(juce::Colours::navy) == juce::Colours::white);
+
         beginTest("any accent stays readable in both themes");
         for (const auto dark : { true, false })
             for (const auto colour : { 0xff1fcfa8, 0xffe5c84b, 0xffe5873d, 0xff000000, 0xffffffff, 0xff1010a0 })

@@ -70,9 +70,9 @@ public:
     {
         const auto& palette = Theme::of(*this);
         const auto on = getToggleState();
-        g.setColour(on ? juce::Colour(0xffe5873d) : highlighted ? palette.hover : palette.raised);
+        g.setColour(on ? palette.mute : highlighted ? palette.hover : palette.raised);
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-        g.setColour(on ? juce::Colour(0xff17130a) : palette.muted);
+        g.setColour(on ? Palette::inkOn(palette.mute) : palette.muted);
         g.setFont(Theme::uiFont(12.0f, true));
         g.drawText("M", getLocalBounds(), juce::Justification::centred, false);
     }

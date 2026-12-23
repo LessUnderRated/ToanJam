@@ -27,7 +27,6 @@ struct LookStyle
     bool darkTiles = false; // dark in a coloured frame, not solid in the string colour
     Ink sky;                // behind everything
     Ink skyGlow;            // around the vanishing point
-    float stars = 0.0f;
     Ink grid;
     Ink lane; // the frets under the hand
 };

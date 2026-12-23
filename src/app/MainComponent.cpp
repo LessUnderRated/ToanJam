@@ -52,8 +52,10 @@ MainComponent::MainComponent(AppSettings& settings)
     , library_(settings.dataFolder().getChildFile("library.xml"), SongFiles::readablePatterns(), readLibraryMeta)
     , libraryView_(library_)
 {
-    if (const auto accent = settings_.values().getValue("accentColour"); accent.isNotEmpty())
-        theme_.setAccent(juce::Colour::fromString(accent));
+    for (const auto& [key, set] : { std::pair { "accentColour", &Theme::setAccent }, std::pair { "highlightColour", &Theme::setHighlight },
+                                    std::pair { "muteColour", &Theme::setMute } })
+        if (const auto colour = settings_.values().getValue(key); colour.isNotEmpty())
+            (theme_.*set)(juce::Colour::fromString(colour));
     setLookAndFeel(&theme_);
     juce::LookAndFeel::setDefaultLookAndFeel(&theme_);
 
@@ -160,6 +162,7 @@ MainComponent::~MainComponent()
 
     auto& values = settings_.values();
     values.setValue("effects", effects_.saveState());
+    values.setValue("lastTrack", static_cast<int>(document_.activeTrackIndex()));
     values.setValue("dockHeight", dock_.openHeight());
     values.setValue("dockPage", dock_.currentPage());
     values.setValue("dockOpen", dock_.isOpen());

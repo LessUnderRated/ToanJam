@@ -9,7 +9,7 @@ juce::Colour signalColour(const juce::Component& component, bool midi)
 {
     const auto dark = Theme::of(component).background.getBrightness() < 0.5f;
     if (midi)
-        return juce::Colour(dark ? 0xffe2a24a : 0xffb06a08);
+        return dark ? Theme::of(component).mute : Theme::of(component).mute.darker(0.4f);
     return juce::Colour(dark ? 0xff45bfae : 0xff0d8a7b);
 }
 

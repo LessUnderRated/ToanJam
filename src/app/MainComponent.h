@@ -43,6 +43,7 @@ public:
     ~MainComponent() override;
 
     void openFile(const juce::File& file) { files_.open(file); }
+    void openLastSong() { files_.openLast(); }
     void whenSafeToClose(std::function<void()> action) { files_.whenSafeToClose(std::move(action)); }
 
     // The floating window of a tool command, built when first asked for and not yet shown.
@@ -91,9 +92,9 @@ private:
     void showPluginPreferences();
     bool isToolShowing(juce::CommandID command) const;
     void setDarkTheme(bool dark);
-    void setAccent(juce::Colour colour);
+    using juce::Component::setColour;
+    void setColour(void (Theme::*set)(juce::Colour), const juce::String& key, juce::Colour colour);
     void applyTheme();
-    void chooseAccent();
     void insertChord(const ScoreChord& chord);
 
     AppSettings& settings_;

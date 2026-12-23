@@ -298,8 +298,9 @@ private:
         jumps.tempoMap = { { 0.0, 120.0 } };
         jumps.tracks = { guitar({ note(2.0, 0.2, 0, 1), note(20.0, 0.2, 5, 22), note(40.0, 0.2, 0, 1), note(60.0, 0.2, 5, 22) }) };
         capture.setSong(jumps, 0);
-        HighwaySettings lane; // the look without twinkling stars
+        HighwaySettings lane;
         lane.look = HighwayLook::lane;
+        lane.backdrop = HighwayBackdrop::none;
         const auto low = capture.render({ 10.05 }, 1280, 500, lane);
         const auto high = capture.render({ 30.05 }, 1280, 500, lane);
         const auto lowAgain = capture.render({ 50.05 }, 1280, 500, lane);
