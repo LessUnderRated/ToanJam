@@ -21,9 +21,8 @@ void drawSurface(const Board& board, FlatPainter& floor)
 {
     constexpr auto kFade = SceneLayout::kNearZ + 1.6f;
     const auto surface = ink::board.withAlpha(0.86f);
-    const Fill plain { Shape::line, 0.0f };
-    floor.floorRect(board.left, board.right, SceneLayout::kNearZ, kFade, 0.0f, surface.withAlpha(0.0f), surface, plain);
-    floor.floorRect(board.left, board.right, kFade, SceneLayout::kLength, 0.0f, surface, surface, plain);
+    floor.floorRect(board.left, board.right, SceneLayout::kNearZ, kFade, 0.0f, surface.withAlpha(0.0f), surface);
+    floor.floorRect(board.left, board.right, kFade, SceneLayout::kLength, 0.0f, surface, surface);
 }
 
 // A quiet band along the frets the hand covers, flowing over to the next position.
@@ -46,7 +45,7 @@ void drawLane(const SceneContext& c, FlatPainter& floor)
     for (const auto t : times)
     {
         const auto [left, right] = c.laneAt(t);
-        floor.stripPoint({ left, 0.004f, c.zAt(t) }, { right, 0.004f, c.zAt(t) }, 0.0f, c.style.lane);
+        floor.stripPoint({ left, 0.004f, c.zAt(t) }, { right, 0.004f, c.zAt(t) }, c.style.lane);
     }
 }
 
@@ -79,11 +78,11 @@ void drawLoop(const SceneContext& c, const Board& board, FlatPainter& floor)
     const auto z1 = std::min(SceneLayout::kLength, c.zAt(c.frame.loop.endSec));
     if (z1 <= z0)
         return;
-    const auto tint = ink::loop.withAlpha(0.13f);
-    floor.floorRect(board.left, board.right, z0, z1, 0.006f, tint, tint, { Shape::line, 0.0f, 0.0f, 1.0f });
+    const auto tint = ink::loop.withAlpha(0.028f);
+    floor.floorRect(board.left, board.right, z0, z1, 0.006f, tint, tint);
     for (const auto edge : { c.frame.loop.startSec, c.frame.loop.endSec })
         if (const auto z = c.zAt(edge); z > 0.0f && z < SceneLayout::kLength)
-            floor.line({ board.left, kLineY, z }, { board.right, kLineY, z }, 0.12f, ink::loop.lit(1.6f));
+            floor.line({ board.left, kLineY, z }, { board.right, kLineY, z }, 0.09f, ink::loop);
 }
 } // namespace
 
@@ -102,6 +101,11 @@ void drawRails(const SceneContext& c, FlatPainter& painter)
     const auto nutOnLeft = c.layout.towardsBridge() > 0.0f;
     const auto standing = normalised({ 0.0f, 1.0f, 0.5f });
 
+    // Seen from the camera, the strings stand in front of the floor up to here.
+    const auto eye = c.camera.eye();
+    const auto top = c.layout.topY();
+    const auto behindStrings = std::min(SceneLayout::kLength * 0.5f, top * -eye.z / std::max(0.1f, eye.y - top));
+
     // Signs stand beside the board, or at the edge of the picture when that is closer. They
     // leave before they would stand among the strings.
     const auto sign = [&](const juce::String& text, float z, bool left, float height, Ink ink)
@@ -110,8 +114,8 @@ void drawRails(const SceneContext& c, FlatPainter& painter)
         const auto margin = 0.025f * (c.camera.rightEdge(z) - c.camera.leftEdge(z));
         const auto x = left ? std::max(board.left - kRailGap, c.camera.leftEdge(z) + margin + width)
                             : std::min(board.right + kRailGap, c.camera.rightEdge(z) - margin - width);
-        painter.text(text, { x, 0.12f, z }, { 1.0f, 0.0f, 0.0f }, standing, height, left ? Align::right : Align::left,
-                   ink.faded(smoothstep(1.5f, 5.0f, z)));
+        painter.text(text, { x, 0.12f, z }, standing, height, left ? Align::right : Align::left,
+                     ink.faded(smoothstep(behindStrings * 0.85f, behindStrings * 1.1f, z)), 0.75f);
     };
 
     const auto numberInk = Ink { 0.19f, 0.38f, 0.47f, 0.95f }.lit(c.settings.gridBrightness);
@@ -132,8 +136,7 @@ void drawRails(const SceneContext& c, FlatPainter& painter)
         if (z <= 0.0f || z >= SceneLayout::kLength)
             continue;
         painter.line({ board.left, 0.02f, z }, { board.right, 0.02f, z }, 0.09f, ink::gold.withAlpha(0.6f));
-        sign(juce::String(juce::CharPointer_UTF8(section.name.c_str())), z, !nutOnLeft, 0.55f,
-             ink::gold);
+        sign(juce::String(juce::CharPointer_UTF8(section.name.c_str())), z, !nutOnLeft, 0.55f, ink::gold);
     }
 }
 

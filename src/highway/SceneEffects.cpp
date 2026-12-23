@@ -56,7 +56,7 @@ void drawDots(const SceneContext& c, const Onset& onset, float attack, float alp
         if (c.softGlow())
             board.sprite(at, 0.5f, 0.5f, ink.faded(0.4f), kHalo);
         if (note.has(Technique::mute))
-            board.text(markText(Mark::dead), at - c.camera.up() * 0.12f, kRight, c.camera.up(), 0.24f, Align::centre,
+            board.text(markText(Mark::dead), at - c.camera.up() * 0.12f, c.camera.up(), 0.24f, Align::centre,
                        ink::silver.withAlpha(alpha), 0.0f);
         else
             board.sprite(at, radius, radius, ink, note.fret == 0 ? Fill { Shape::ring, 0.76f, 0.2f } : Fill { Shape::disc });
@@ -109,7 +109,7 @@ void drawOverlay(const SceneContext& c, FlatPainter& overlay)
     const auto x = kRight * 0.4f;
     const auto y = up * 0.3f;
     overlay.quad(middle - x - y, middle + x - y, middle + x + y, middle - x + y, ink::board.withAlpha(0.95f), { Shape::glow });
-    overlay.text(juce::String(c.frame.countInBeats), middle - up * 0.1f, kRight, up, 0.2f, Align::centre, ink::white);
+    overlay.text(juce::String(c.frame.countInBeats), middle - up * 0.1f, up, 0.2f, Align::centre, ink::white, 0.75f);
 }
 
 } // namespace toanjam::highway

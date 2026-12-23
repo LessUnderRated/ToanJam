@@ -65,11 +65,11 @@ void drawTrail(const SceneContext& c, const PreparedNote& note, FlatPainter& boa
     {
         board.beginStrip({ Shape::line, 0.0f });
         eachSection([&](const Section& s)
-        { board.stripPoint({ s.centre.x, rest, s.centre.z }, s.centre, 0.0f, s.ink.faded(0.6f)); });
+        { board.stripPoint({ s.centre.x, rest, s.centre.z }, s.centre, s.ink.faded(0.6f)); });
     }
     board.beginStrip({ Shape::ribbon, open ? 0.2f : 0.6f });
     eachSection([&](const Section& s)
-    { board.stripPoint(s.centre - kRight * s.half, s.centre + kRight * s.half, 0.0f, s.ink); });
+    { board.stripPoint(s.centre - kRight * s.half, s.centre + kRight * s.half, s.ink); });
 
     if (to == note.endSec && !unpitched && !note.has(Technique::linkNext) && !note.has(Technique::fadeOut))
     {

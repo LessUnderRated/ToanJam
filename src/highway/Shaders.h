@@ -63,11 +63,9 @@ inline constexpr const char* kSolidVertex = R"(
 in vec3 position;
 in vec3 normal;
 in vec4 colour;
-in float glow;
 out vec3 world;
 out vec3 facing;
 flat out vec4 tint; // interpolating would make opaque tiles let a trace of light through
-flat out float shine;
 uniform mat4 matrix;
 void main()
 {
@@ -75,7 +73,6 @@ void main()
     world = position;
     facing = normal;
     tint = colour;
-    shine = glow;
 }
 )";
 
@@ -83,7 +80,6 @@ inline constexpr const char* kSolidFragment = R"(
 in vec3 world;
 in vec3 facing;
 flat in vec4 tint;
-flat in float shine;
 out vec4 result;
 uniform vec3 eye;
 uniform vec2 fog;
@@ -98,7 +94,7 @@ void main()
     float gloss = pow(max(dot(n, normalize(l + v)), 0.0), 60.0);
     float clear = 1.0 - smoothstep(fog.x, fog.y, world.z);
     float a = tint.a * clear * clear;
-    result = vec4((tint.rgb * (light + shine) + vec3(0.10) * gloss) * a, a);
+    result = vec4((tint.rgb * light + vec3(0.10) * gloss) * a, a);
 }
 )";
 

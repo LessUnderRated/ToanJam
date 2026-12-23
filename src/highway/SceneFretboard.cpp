@@ -163,7 +163,7 @@ void drawFretRow(const SceneContext& c, FlatPainter& numbers)
         const auto text = c.track.percussion ? juce::String(drumLaneName(fret)) : juce::String(fret);
         const auto height = std::min(kRowHeight * lerp(0.8f, 1.0f, held) * lerp(1.0f, kRowGrowth, entry.strength),
                                      lerp(0.8f, 0.98f, entry.strength) * cell / numbers.textWidth(text));
-        numbers.text(text, kRight * x + kRowOrigin, kRight, kRowUp, height, Align::centre,
+        numbers.text(text, kRight * x + kRowOrigin, kRowUp, height, Align::centre,
                      ink::white.mixed(entry.ink, entry.strength).withAlpha(std::max(lerp(0.13f, 0.95f, held), entry.strength)), 0.0f);
     }
 }

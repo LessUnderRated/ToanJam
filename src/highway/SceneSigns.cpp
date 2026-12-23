@@ -49,10 +49,13 @@ public:
             auto at = c_.soundingPoint(note, bend.timeSec);
             at.z = c_.zAt(bend.timeSec);
             const auto alpha = within(until, 3.0f, 3.6f);
+            // A string bent before it is struck has its tile here already, which leaves room for the amount only.
+            const auto beforehand = bend.timeSec - note.startSec < 0.05;
             const auto up = (bend.step * c_.pushPerSemitone(note.stringIndex) > 0.0f) != bend.release;
-            add(bend.timeSec, markText(up ? Mark::arrowUp : Mark::arrowDown), at, 0.26f, alpha);
+            if (!beforehand)
+                add(bend.timeSec, markText(up ? Mark::arrowUp : Mark::arrowDown), at, 0.26f, alpha);
             if (!bend.release && note.maxBend != 0.0f)
-                add(bend.timeSec, bendText(bend.step), at + c_.camera.up() * 0.40f, 0.33f, alpha);
+                add(bend.timeSec, bendText(bend.step), at + c_.camera.up() * (beforehand ? 0.52f : 0.40f), 0.33f, alpha);
         }
     }
 
@@ -139,8 +142,7 @@ public:
         }
         for (auto sign = signs_.rbegin(); sign != signs_.rend(); ++sign)
             if (sign->alpha > 0.01f)
-                board.text(sign->text, sign->origin, kRight, c_.camera.up(), sign->height, sign->align,
-                           ink::white.withAlpha(sign->alpha), 1.0f);
+                board.text(sign->text, sign->origin, c_.camera.up(), sign->height, sign->align, ink::white.withAlpha(sign->alpha), 1.0f);
     }
 
 private:

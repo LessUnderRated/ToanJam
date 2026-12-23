@@ -26,27 +26,49 @@ std::optional<Song> loadSource(const juce::String& source)
         return makeHighwayDemoSong();
     if (source == "dense")
         return makeDenseHighwaySong();
-    auto result = ingest::loadCdlcFromFile(juce::File::getCurrentWorkingDirectory().getChildFile(source));
+    auto result = ingest::loadImportedSong(juce::File::getCurrentWorkingDirectory().getChildFile(source));
     if (!result.ok())
     {
-        std::cerr << result.error << std::endl;
+        std::cerr << source << ": " << result.error << std::endl;
         return std::nullopt;
     }
     return std::move(result.song);
 }
 
-void describe(const Song& song)
+HighwaySettings settingsFrom(const juce::StringArray& arguments)
 {
-    std::cout << song.artist << " - " << song.title << ", " << song.durationSec() << " s, " << song.beats.size()
-              << " beats, " << song.sections.size() << " sections" << std::endl;
-    for (std::size_t i = 0; i < song.tracks.size(); ++i)
-        std::cout << "  track " << i << ": " << song.tracks[i].name << ", " << song.tracks[i].notes.size() << " notes, "
-                  << song.tracks[i].handPositions.size() << " hand positions, " << song.tracks[i].chordTemplates.size()
-                  << " chords" << std::endl;
+    HighwaySettings settings;
+    settings.look = arguments.contains("lane") ? HighwayLook::lane : HighwayLook::stage;
+    settings.cameraHeight = arguments.contains("high") ? HighwayCameraHeight::high : HighwayCameraHeight::low;
+    settings.camera = arguments.contains("follow") ? HighwayCamera::followHand : HighwayCamera::still;
+    settings.glow = arguments.contains("glow") ? HighwayGlow::soft : HighwayGlow::none;
+    settings.leftHanded = arguments.contains("left");
+    settings.lowStringAtBottom = arguments.contains("invert");
+    settings.colourBlindPalette = arguments.contains("colourblind");
+    settings.ghostNotes = arguments.contains("ghost");
+    settings.visibleSeconds = option(arguments, "seconds", juce::String(settings.visibleSeconds)).getFloatValue();
+    settings.revealSeconds = option(arguments, "reveal", juce::String(settings.revealSeconds)).getFloatValue();
+    settings.gridBrightness = option(arguments, "grid", "1").getFloatValue();
+    settings.stringBrightness = option(arguments, "strings", "1").getFloatValue();
+    return settings;
+}
+
+std::vector<double> timesFrom(const juce::StringArray& arguments)
+{
+    std::vector<double> times;
+    if (const auto list = option(arguments, "times", {}); list.isNotEmpty())
+        for (const auto& time : juce::StringArray::fromTokens(list, ",", {}))
+            times.push_back(time.getDoubleValue());
+    else
+        for (auto t = option(arguments, "from", "4").getDoubleValue(); t <= option(arguments, "to", "4").getDoubleValue() + 1.0e-6;
+             t += juce::jmax(0.001, option(arguments, "step", "0.5").getDoubleValue()))
+            times.push_back(t);
+    return times;
 }
 
 bool save(const juce::Image& image, const juce::File& file)
 {
+    file.getParentDirectory().createDirectory();
     file.deleteFile();
     juce::FileOutputStream stream(file);
     return stream.openedOk() && juce::PNGImageFormat().writeImageToStream(image, stream);
@@ -77,23 +99,54 @@ int benchmark(HighwayCapture& capture, HighwayCapture::Moment moment, int width,
     return 0;
 }
 
-// Checks every track of a song from start to end, and its busiest ten seconds in detail.
-int audit(const Song& song, const HighwaySettings& settings, int width, int height)
+// Checks the busiest ten seconds of every track in both looks, at both camera heights and
+// at three window shapes.
+int audit(const juce::String& source, HighwaySettings settings)
 {
     constexpr double kBusySec = 10.0;
-    for (std::size_t i = 0; i < song.tracks.size(); ++i)
+    juce::StringArray sources { source };
+    if (const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(source); folder.isDirectory())
     {
-        const auto prepared = highway::prepareSong(song, i);
-        const auto busy = densestMoment(prepared->track, kBusySec);
-        const auto all = auditHighway(*prepared, settings, width, height, 0.0, song.durationSec(), 0.25);
-        const auto dense = auditHighway(*prepared, settings, width, height, busy, busy + kBusySec, 0.02);
-        for (const auto& [name, result] : { std::pair { "whole", &all }, std::pair { "busiest", &dense } })
-            std::cout << "track " << i << " " << name << ": touched " << result->touched << " of " << result->numbers
-                      << ", next hidden " << result->nextHidden << ", shown within 2 s " << result->percentShown()
-                      << "%, smallest next " << juce::String(result->smallestNextPx, 1) << " px" << std::endl;
-        std::cout << "  busiest ten seconds start at " << busy << std::endl;
+        sources.clear();
+        for (const auto& file : folder.findChildFiles(juce::File::findFiles, false, "*.psarc"))
+            sources.add(file.getFullPathName());
     }
-    return 0;
+
+    int touched = 0, hidden = 0, numbers = 0, failed = 0;
+    std::array<HighwayAudit, 2> byHeight;
+    for (const auto& name : sources)
+    {
+        const auto song = loadSource(name);
+        failed += song ? 0 : 1;
+        for (std::size_t i = 0; song && i < song->tracks.size(); ++i)
+        {
+            const auto prepared = highway::prepareSong(*song, i);
+            const auto busy = densestMoment(prepared->track, kBusySec);
+            const auto bends = std::count_if(prepared->track.notes.begin(), prepared->track.notes.end(),
+                                             [](const auto& note) { return note.bendCount > 0; });
+            HighwayAudit sum;
+            for (const auto look : { HighwayLook::stage, HighwayLook::lane })
+                for (const auto height : { HighwayCameraHeight::low, HighwayCameraHeight::high })
+                    for (const auto size : { juce::Point<int>(860, 400), juce::Point<int>(1280, 500), juce::Point<int>(1900, 800) })
+                    {
+                        settings.look = look;
+                        settings.cameraHeight = height;
+                        const auto result = auditHighway(*prepared, settings, size.x, size.y, busy - 1.0, busy + kBusySec, 0.05);
+                        sum.add(result);
+                        byHeight[height == HighwayCameraHeight::low ? 0 : 1].add(result);
+                    }
+            touched += sum.touched;
+            hidden += sum.nextHidden;
+            numbers += sum.numbers;
+            std::cout << song->title << " / " << song->tracks[i].name << ": busiest at " << juce::roundToInt(busy) << " s, " << bends
+                      << " bends, touched " << sum.touched << " of " << sum.numbers << ", next hidden " << sum.nextHidden << ", shown "
+                      << sum.percentShown() << "%" << std::endl;
+        }
+    }
+    std::cout << "ALL: " << sources.size() << " songs, " << failed << " not loaded; numbers touched " << touched << " of " << numbers
+              << ", next event hidden " << hidden << " times; shown within 2 s " << byHeight[0].percentShown() << "% low camera, "
+              << byHeight[1].percentShown() << "% high camera" << std::endl;
+    return touched + hidden + failed == 0 ? 0 : 1;
 }
 } // namespace
 
@@ -104,54 +157,31 @@ int runHighwayTool(const juce::StringArray& arguments)
         std::cerr << "usage: --highway <song.psarc | demo | dense> <output folder> [options]" << std::endl;
         return 1;
     }
+    const auto settings = settingsFrom(arguments);
+    if (arguments.contains("audit"))
+        return audit(arguments[0], settings);
+
     const auto song = loadSource(arguments[0]);
     if (!song)
         return 1;
-    describe(*song);
-
-    HighwaySettings settings;
-    settings.visibleSeconds = option(arguments, "seconds", juce::String(settings.visibleSeconds)).getFloatValue();
-    settings.cameraHeight = arguments.contains("high") ? HighwayCameraHeight::high : HighwayCameraHeight::low;
-    settings.revealSeconds = option(arguments, "reveal", juce::String(settings.revealSeconds)).getFloatValue();
-    settings.gridBrightness = option(arguments, "grid", "1").getFloatValue();
-    settings.stringBrightness = option(arguments, "strings", "1").getFloatValue();
-    settings.glow = arguments.contains("glow") ? HighwayGlow::soft : HighwayGlow::none;
-    settings.look = arguments.contains("lane") ? HighwayLook::lane : HighwayLook::stage;
-    settings.camera = arguments.contains("follow") ? HighwayCamera::followHand : HighwayCamera::still;
-    settings.leftHanded = arguments.contains("left");
-    settings.lowStringAtBottom = arguments.contains("invert");
-    settings.colourBlindPalette = arguments.contains("colourblind");
-    settings.ghostNotes = arguments.contains("ghost");
-
-    HighwayCapture::Moment moment;
-    moment.countInBeats = option(arguments, "count", "0").getIntValue();
-    if (const auto loop = option(arguments, "loop", {}); loop.isNotEmpty())
-        moment.loop = { loop.upToFirstOccurrenceOf("-", false, false).getDoubleValue(),
-                        loop.fromFirstOccurrenceOf("-", false, false).getDoubleValue(), true };
-
-    std::vector<double> times;
-    if (const auto list = option(arguments, "times", {}); list.isNotEmpty())
-        for (const auto& time : juce::StringArray::fromTokens(list, ",", {}))
-            times.push_back(time.getDoubleValue());
-    else
-        for (auto t = option(arguments, "from", "4").getDoubleValue(); t <= option(arguments, "to", "4").getDoubleValue() + 1.0e-6;
-             t += juce::jmax(0.001, option(arguments, "step", "0.5").getDoubleValue()))
-            times.push_back(t);
-
-    const auto size = option(arguments, "size", "1280x720");
-    const auto width = size.upToFirstOccurrenceOf("x", false, false).getIntValue();
-    const auto height = size.fromFirstOccurrenceOf("x", false, false).getIntValue();
-    const auto trackIndex = option(arguments, "track", "0").getIntValue();
-
-    if (arguments.contains("audit"))
-        return audit(*song, settings, width, height);
-
     HighwayCapture capture;
     if (!capture.isReady())
     {
         std::cerr << "no OpenGL 3.2 context" << std::endl;
         return 1;
     }
+
+    const auto trackIndex = option(arguments, "track", "0").getIntValue();
+    const auto size = option(arguments, "size", "1280x500");
+    const auto width = size.upToFirstOccurrenceOf("x", false, false).getIntValue();
+    const auto height = size.fromFirstOccurrenceOf("x", false, false).getIntValue();
+    const auto times = timesFrom(arguments);
+    HighwayCapture::Moment moment;
+    moment.countInBeats = option(arguments, "count", "0").getIntValue();
+    if (const auto loop = option(arguments, "loop", {}); loop.isNotEmpty())
+        moment.loop = { loop.upToFirstOccurrenceOf("-", false, false).getDoubleValue(),
+                        loop.fromFirstOccurrenceOf("-", false, false).getDoubleValue(), true };
+
     capture.setSong(*song, static_cast<std::size_t>(trackIndex));
     if (arguments.contains("bench"))
     {
@@ -160,7 +190,6 @@ int runHighwayTool(const juce::StringArray& arguments)
     }
 
     const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[1]);
-    folder.createDirectory();
     const auto name = juce::File::createLegalFileName(arguments[0].fromLastOccurrenceOf("/", false, false)
                                                           .upToLastOccurrenceOf(".psarc", false, false))
                     + "-" + juce::String(trackIndex);

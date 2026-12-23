@@ -70,6 +70,17 @@ void checkMoment(const SceneContext& context, TextAtlas& atlas, HighwayAudit& au
 }
 } // namespace
 
+void HighwayAudit::add(const HighwayAudit& other)
+{
+    moments += other.moments;
+    numbers += other.numbers;
+    touched += other.touched;
+    nextHidden += other.nextHidden;
+    notesSoon += other.notesSoon;
+    notesSoonShown += other.notesSoonShown;
+    smallestNextPx = std::min(smallestNextPx, other.smallestNextPx);
+}
+
 HighwayAudit auditHighway(const PreparedSong& song, const HighwaySettings& settings, int width, int height, double fromSec,
                           double toSec, double stepSec)
 {
@@ -98,6 +109,13 @@ std::vector<juce::Rectangle<int>> numberAreas(const PreparedSong& song, const Hi
                                     .toNearestInt());
     });
     return areas;
+}
+
+float bendPush(const PreparedSong& song, const HighwaySettings& settings, int stringIndex)
+{
+    auto push = 0.0f;
+    atMoment(song, settings, 1280, 500, 0.0, [&](const SceneContext& context) { push = context.pushPerSemitone(stringIndex); });
+    return push;
 }
 
 double densestMoment(const PreparedTrack& track, double lengthSec)

@@ -84,6 +84,21 @@ private:
         expect(track.onsets[1].repeat && track.onsets[2].repeat && track.onsets[1].name.empty());
         expect(!track.onsets[3].repeat, "shown in full again after a pause");
 
+        beginTest("another voicing is drawn in full but does not repeat the name");
+        auto voicings = source;
+        voicings.chordTemplates.push_back({ "A5", { 5, 7, 7, -1, -1, -1 }, {} });
+        voicings.notes = { note(1.0, 0.2, 0, 5), note(1.0, 0.2, 1, 7), note(1.5, 0.2, 0, 5), note(1.5, 0.2, 1, 7), note(1.5, 0.2, 2, 7) };
+        for (std::size_t i = 0; i < voicings.notes.size(); ++i)
+            voicings.notes[i].chordId = i < 2 ? 0 : 1;
+        track = prepareTrack(voicings);
+        expect(!track.onsets[1].repeat && track.onsets[0].name == "A5" && track.onsets[1].name.empty());
+
+        beginTest("a chord is held as long as most of its strings; only odd ones out get a trail");
+        track = prepareTrack(guitar({ note(1.0, 2.0, 0, 5), note(1.0, 2.0, 1, 7), note(1.0, 0.5, 2, 7),
+                                      note(1.0, 2.0, 3, 5, 0u | Technique::bend) }));
+        expectEquals(track.onsets[0].holdEndSec, 3.0);
+        expect(!track.notes[0].ownTrail && !track.notes[1].ownTrail && track.notes[2].ownTrail && track.notes[3].ownTrail);
+
         beginTest("a note between two strums ends the repeat");
         source.notes.insert(source.notes.begin() + 2, note(1.25, 0.1, 5, 5));
         track = prepareTrack(source);
@@ -140,7 +155,7 @@ private:
         track = prepareTrack(drums);
         expectEquals(static_cast<int>(track.notes.size()), 128);
         for (const auto& hit : track.notes)
-            expect(hit.stringIndex == 0 && hit.fret >= 0 && hit.fret <= track.fretCount && hit.slot < 8);
+            expect(hit.stringIndex < track.stringCount && hit.fret >= 0 && hit.fret <= track.fretCount && hit.slot < 8);
 
         for (const auto strings : { 4, 5, 6, 7, 8 })
         {
@@ -171,6 +186,30 @@ private:
         expectEquals(track.fretAt(track.notes[1], 5.0), 5.0f);
         expectEquals(track.fretAt(track.notes[1], 6.0), 9.0f);
         expect(track.bendAt(track.notes[2], 8.9) > 0.0f, "a bend of unknown size is still drawn");
+
+        beginTest("the marks of a bend sit where it arrives and where it is let go");
+        expectEquals(a.bendMarkCount, 2);
+        const auto* marks = track.bendMarks.data() + a.firstBendMark;
+        expect(marks[0].timeSec == 1.5 && marks[0].step == 2.0f && !marks[0].release);
+        expect(marks[1].timeSec == 2.5 && marks[1].step == 2.0f && marks[1].release);
+
+        beginTest("thin strings are pushed towards the thick ones and thick ones pulled the other way");
+        for (const auto strings : { 4, 5, 6, 7, 8 })
+            for (const auto flipped : { false, true })
+                for (const auto leftHanded : { false, true })
+                {
+                    Song song;
+                    song.tracks.resize(1);
+                    song.tracks[0].role = strings < 6 ? TrackRole::bass : TrackRole::lead;
+                    song.tracks[0].tuningMidi.assign(static_cast<std::size_t>(strings), 40);
+                    HighwaySettings settings;
+                    settings.lowStringAtBottom = flipped;
+                    settings.leftHanded = leftHanded;
+                    const auto prepared = prepareSong(song, 0);
+                    const auto thickIsAbove = !flipped;
+                    expect((bendPush(*prepared, settings, strings - 1) > 0.0f) == thickIsAbove);
+                    expect((bendPush(*prepared, settings, 0) > 0.0f) != thickIsAbove);
+                }
     }
 
     void testClock()
@@ -377,6 +416,22 @@ private:
                                    + juce::String(audit.smallestNextPx, 1) + " px tall");
                     }
                 }
+
+        beginTest("Lane stays readable on a track from the nut to fret 17");
+        Song wide;
+        wide.tracks = { guitar({ note(1.0, 0.1, 0, 0), note(2.0, 0.1, 5, 17), note(3.0, 0.1, 2, 9) }) };
+        const auto wideSong = prepareSong(wide, 0);
+        HighwaySettings lane;
+        lane.look = HighwayLook::lane;
+        for (const auto& [size, least] : { std::pair { juce::Point<int>(860, 400), 9 }, std::pair { juce::Point<int>(1280, 500), 14 },
+                                           std::pair { juce::Point<int>(1900, 800), 21 } })
+        {
+            const auto areas = numberAreas(*wideSong, lane, size.x, size.y, 2.98);
+            expect(!areas.empty() && areas.front().getHeight() >= least, "digits as they are played");
+            const auto early = numberAreas(*wideSong, lane, size.x, size.y, 2.0);
+            logMessage("Lane at " + size.toString() + ": digits " + juce::String(areas.front().getHeight()) + " px tall when played, "
+                       + juce::String(early.front().getHeight()) + " px one second before");
+        }
 
         HighwayCapture capture;
         if (!capture.isReady())

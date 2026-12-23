@@ -19,7 +19,7 @@ void drawHoldStrip(const SceneContext& c, double startSec, double endSec, std::p
     const auto z1 = std::min(SceneLayout::kLength, c.zAt(endSec));
     const auto quiet = startSec <= c.now() ? 1.0f : 0.7f;
     const auto fill = kChordInk.withAlpha(0.055f * quiet);
-    board.floorRect(left, right, z0, z1, 0.02f, fill, fill, { Shape::line, 0.0f });
+    board.floorRect(left, right, z0, z1, 0.02f, fill, fill);
     for (const auto x : { left, right })
         board.line({ x, 0.03f, z0 }, { x, 0.03f, z1 }, 0.03f, kChordInk.withAlpha(0.45f * quiet));
     if (z1 < SceneLayout::kLength)

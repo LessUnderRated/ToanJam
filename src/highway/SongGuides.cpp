@@ -63,7 +63,11 @@ std::vector<HandPosition> guessHandPositions(const PreparedTrack& track)
 void prepareHand(PreparedTrack& out, const Track& track)
 {
     if (out.percussion)
+    {
+        for (auto& onset : out.onsets)
+            onset.laneWidth = out.fretCount;
         return;
+    }
 
     for (const auto& position : track.handPositions)
         if (std::isfinite(position.startSec) && position.fret > 0 && position.fret <= out.fretCount)

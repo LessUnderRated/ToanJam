@@ -123,7 +123,8 @@ struct PreparedSong
 PreparedTrack prepareTrack(const Track& track);
 std::shared_ptr<const PreparedSong> prepareSong(const Song& song, std::size_t trackIndex);
 
-// Percussion is laid out as lanes in place of frets; lane 0 is the kick, drawn like an open string.
+// Percussion is laid out as lanes in place of frets, all on string 0. Lane 0 is the kick,
+// drawn like an open string on a row of its own.
 const char* drumLaneName(int lane);
 
 template <typename List>

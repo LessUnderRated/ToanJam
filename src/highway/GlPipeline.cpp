@@ -96,7 +96,7 @@ void drawMesh(const Mesh<Vertex>& mesh, GLuint array, GLuint vertices, GLuint in
 bool GlPipeline::create()
 {
     programs_[background] = link(shaders::kScreenVertex, shaders::kBackgroundFragment, {});
-    programs_[solid] = link(shaders::kSolidVertex, shaders::kSolidFragment, { "position", "normal", "colour", "glow" });
+    programs_[solid] = link(shaders::kSolidVertex, shaders::kSolidFragment, { "position", "normal", "colour" });
     programs_[flat] = link(shaders::kFlatVertex, shaders::kFlatFragment, { "position", "texCoord", "colour", "shape" });
     programs_[composite] = link(shaders::kScreenVertex, shaders::kCompositeFragment, {});
 
@@ -109,7 +109,7 @@ bool GlPipeline::create()
     glGenVertexArrays(1, &solidArray_);
     glBindVertexArray(solidArray_);
     glBindBuffer(GL_ARRAY_BUFFER, buffers_[2]);
-    describeVertex({ 3, 3, 4, 1 });
+    describeVertex({ 3, 3, 4 });
     glBindVertexArray(0);
 
     glGenTextures(1, &atlas_);

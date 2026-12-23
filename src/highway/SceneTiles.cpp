@@ -32,11 +32,7 @@ void drawTile(const SceneContext& c, const Tile& tile, Mesh<SolidVertex>& solids
     const auto ink = (note.has(Technique::mute) ? kDeadInk : c.noteInk(note)).lit(nearness(note.startSec - c.now()));
     const auto add = [&](const Outline& outline, float forward, const Ink& colour, float bevel)
     {
-        SolidLook look;
-        look.ink = colour;
-        look.bevel = bevel;
-        look.tilt = Tile::kLean;
-        addSolid(solids, outline, tile.centre + Tile::front() * forward, tile.halfDepth, look);
+        addSolid(solids, outline, tile.centre + Tile::front() * forward, tile.halfDepth, bevel, Tile::kLean, colour);
     };
     if (tile.bar)
     {
@@ -188,24 +184,28 @@ std::vector<TileText> placeNumbers(const SceneContext& c, const std::vector<Tile
             break; // the rest is further off still
         if (tile.bar)
             continue;
-        const auto room = (tile.halfWidth - border) * (tile.note->has(Technique::palmMute) ? 0.80f : 0.92f);
-        const auto number = numberText(c, *tile.note);
-        const auto height = std::min(numberHeight, 2.0f * room / atlas.width(number));
-        const auto numberHalf = atlas.width(number) * height * 0.5f;
-        const auto visible = add(tile, number, false, 0.0f, height, legible);
 
-        // Symbols share what is left on either side of the number, and go when it does.
-        constexpr float kSpace = 0.03f;
-        const auto side = room - numberHalf - kSpace;
-        const auto addSymbol = [&](const juce::String& text, float direction)
+        // The number and its symbols stand in the middle as one group, smaller if they have to be.
+        const auto number = numberText(c, *tile.note);
+        const auto attack = attackText(*tile.note);
+        const auto shape = shapeText(*tile.note);
+        const auto symbolHeight = numberHeight * 0.72f;
+        const auto symbolWidth = [&](const juce::String& text)
+        { return text.isEmpty() ? 0.0f : atlas.width(text) * symbolHeight + 0.035f; };
+        const auto numberWidth = atlas.width(number) * numberHeight;
+        const auto total = symbolWidth(attack) + numberWidth + symbolWidth(shape);
+        const auto room = (tile.halfWidth - border) * (tile.note->has(Technique::palmMute) ? 1.60f : 1.84f);
+        const auto scale = std::min(1.0f, room / total);
+
+        const auto left = -0.5f * total;
+        const auto visible = add(tile, number, false, (left + symbolWidth(attack) + numberWidth * 0.5f) * scale, numberHeight * scale, legible);
+        const auto addSymbol = [&](const juce::String& text, float centre)
         {
-            if (text.isEmpty() || side <= 0.02f || visible <= 0.0f)
-                return;
-            const auto symbolHeight = std::min(0.19f, side / atlas.width(text));
-            add(tile, text, true, direction * (numberHalf + kSpace + atlas.width(text) * symbolHeight * 0.5f), symbolHeight, visible);
+            if (text.isNotEmpty() && visible > 0.0f) // they go when the number does
+                add(tile, text, true, centre * scale, symbolHeight * scale, visible);
         };
-        addSymbol(attackText(*tile.note), -1.0f);
-        addSymbol(shapeText(*tile.note), 1.0f);
+        addSymbol(attack, left + atlas.width(attack) * symbolHeight * 0.5f);
+        addSymbol(shape, -left - atlas.width(shape) * symbolHeight * 0.5f);
     }
     return texts;
 }
@@ -220,7 +220,7 @@ void drawNumbers(const SceneContext& c, const std::vector<TileText>& texts, Flat
 {
     const auto ink = c.style.darkTiles ? ink::white : kDarkInk;
     for (const auto& entry : texts)
-        numbers.text(entry.text, entry.origin, kRight, Tile::up(), entry.height, Align::centre, ink.withAlpha(entry.alpha), 0.0f);
+        numbers.text(entry.text, entry.origin, Tile::up(), entry.height, Align::centre, ink.withAlpha(entry.alpha), 0.0f);
 }
 
 } // namespace toanjam::highway

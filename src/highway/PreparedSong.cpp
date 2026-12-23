@@ -174,6 +174,7 @@ void prepareNotes(PreparedTrack& out, const Track& track)
         {
             note.fret = drumLane(source.fret);
             note.slot = note.fret % kMaxStrings;
+            note.stringIndex = note.fret == 0 ? 1 : 0; // the kick runs below the hands
             out.notes.push_back(note);
             continue;
         }
@@ -248,6 +249,8 @@ void prepareOnsets(PreparedTrack& out, const Track& track)
         | Technique::tremoloPicking;
 
     int lastChord = -1; // with nothing but dead strums since
+    std::string lastName;
+    auto lastNamedSec = -1.0e9;
     auto lastPalmMute = -1.0e9;
     for (std::size_t i = 0; i < out.notes.size();)
     {
@@ -277,8 +280,15 @@ void prepareOnsets(PreparedTrack& out, const Track& track)
             onset.repeat = before != nullptr && (techniques & kNeedsFullShape) == 0
                 && onset.timeSec - before->timeSec < kRepeatSec && sameShape(out, *before, onset);
             lastChord = static_cast<int>(out.onsets.size());
-            if (!onset.repeat && chordId >= 0 && static_cast<std::size_t>(chordId) < track.chordTemplates.size())
-                onset.name = track.chordTemplates[static_cast<std::size_t>(chordId)].name;
+            if (chordId >= 0 && static_cast<std::size_t>(chordId) < track.chordTemplates.size())
+            {
+                // Other voicings of the same chord do not say its name again.
+                const auto& name = track.chordTemplates[static_cast<std::size_t>(chordId)].name;
+                if (!onset.repeat && (name != lastName || onset.timeSec - lastNamedSec > kRepeatSec))
+                    onset.name = name;
+                lastName = name;
+                lastNamedSec = onset.timeSec;
+            }
         }
         else if (!onset.chord)
         {
@@ -364,10 +374,10 @@ PreparedTrack prepareTrack(const Track& track)
     out.percussion = track.percussion;
     if (out.percussion)
     {
-        out.stringCount = 1;
+        out.stringCount = 2;
         out.fretCount = kDrumLanes;
-        out.gauges = { 20.0f };
-        out.slots = { 7 };
+        out.gauges = { 20.0f, 20.0f };
+        out.slots = { 7, 7 };
     }
     else
     {
