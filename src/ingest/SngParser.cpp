@@ -5,199 +5,160 @@
 #include "ingest/ZlibInflate.h"
 
 #include <algorithm>
-#include <functional>
 #include <stdexcept>
 
+// Layout follows Rocksmith2014.NET (MIT, Copyright (c) 2020 Tapio Malmberg).
 namespace toanjam::ingest
 {
 
 namespace
 {
 
+template <typename Read>
+auto readArray(ByteReader& reader, std::size_t elementSize, Read read)
+{
+    std::vector<decltype(read(reader))> items;
+    const auto count = reader.readArrayCount(elementSize);
+    items.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        items.push_back(read(reader));
+    return items;
+}
+
+void skipArray(ByteReader& reader, std::size_t elementSize)
+{
+    reader.skip(reader.readArrayCount(elementSize) * elementSize);
+}
+
+RsBeat readBeat(ByteReader& reader)
+{
+    RsBeat beat;
+    beat.timeSec = reader.readF32LE();
+    reader.skip(8); // measure and beat numbers, phrase iteration
+    beat.firstOfMeasure = (reader.readU32LE() & 1) != 0;
+    return beat;
+}
+
 RsPhrase readPhrase(ByteReader& reader)
 {
     RsPhrase phrase;
-    reader.skip(3);
-    reader.skip(1);
+    reader.skip(4); // solo, disparity, ignore, padding
     phrase.maxDifficulty = reader.readI32LE();
-    reader.readI32LE();
-    reader.skip(32);
+    reader.skip(4 + 32); // iteration count, name
     return phrase;
 }
 
 RsChord readChord(ByteReader& reader)
 {
     RsChord chord;
-    reader.skip(4);
-    for (int i = 0; i < 6; ++i)
-        chord.frets[i] = reader.readI8();
-    reader.skip(6);
-    reader.skip(24);
-    reader.skip(32);
+    reader.skip(4); // arpeggio and no-panel flags
+    for (auto& fret : chord.frets)
+        fret = reader.readI8();
+    for (auto& finger : chord.fingers)
+        finger = reader.readI8();
+    reader.skip(24); // MIDI notes
+    chord.name = reader.readFixedString(32);
     return chord;
 }
 
-void skipChordNotes(ByteReader& reader)
+RsBendPoint readBend(ByteReader& reader)
 {
-    for (int i = 0; i < 6; ++i)
-        reader.skip(4);
-    for (int i = 0; i < 6; ++i)
+    RsBendPoint point;
+    point.timeSec = reader.readF32LE();
+    point.step = reader.readF32LE();
+    reader.skip(4);
+    return point;
+}
+
+RsChordNotes readChordNotes(ByteReader& reader)
+{
+    constexpr std::size_t kBendSlots = 32;
+    constexpr std::size_t kBendSize = 12;
+
+    RsChordNotes notes;
+    for (auto& mask : notes.masks)
+        mask = reader.readU32LE();
+    for (auto& bends : notes.bends)
     {
-        for (int j = 0; j < 32; ++j)
-        {
-            reader.skip(8);
-            reader.skip(4);
-        }
-        reader.readI32LE();
+        ByteReader slots(reader.take(kBendSlots * kBendSize));
+        const auto used = std::clamp(reader.readI32LE(), 0, static_cast<int>(kBendSlots));
+        for (int i = 0; i < used; ++i)
+            bends.push_back(readBend(slots));
     }
-    reader.skip(6);
-    reader.skip(6);
-    reader.skip(12);
-}
-
-void skipVocal(ByteReader& reader)
-{
-    reader.skip(4);
-    reader.readI32LE();
-    reader.skip(4);
-    reader.skip(48);
-}
-
-void skipSymbolsHeader(ByteReader& reader)
-{
-    reader.skip(32);
-}
-
-void skipSymbolsTexture(ByteReader& reader)
-{
-    reader.skip(128);
-    reader.readI32LE();
-    reader.readI32LE();
-    reader.readI32LE();
-}
-
-void skipSymbolDefinition(ByteReader& reader)
-{
-    reader.skip(12);
-    reader.skip(16);
-    reader.skip(16);
+    for (auto& fret : notes.slideTo)
+        fret = reader.readI8();
+    for (auto& fret : notes.slideUnpitchTo)
+        fret = reader.readI8();
+    for (auto& vibrato : notes.vibrato)
+        vibrato = reader.readI16LE();
+    return notes;
 }
 
 RsPhraseIteration readPhraseIteration(ByteReader& reader)
 {
     RsPhraseIteration iteration;
     iteration.phraseId = reader.readI32LE();
-    iteration.startTime = reader.readF32LE();
-    iteration.endTime = reader.readF32LE();
-    reader.skip(12);
+    iteration.startSec = reader.readF32LE();
+    reader.skip(4 + 12); // end time, difficulties
     return iteration;
 }
 
-void skipPhraseExtraInfo(ByteReader& reader)
+RsSection readSection(ByteReader& reader)
 {
-    reader.skip(12);
-    reader.readI8();
-    reader.skip(2);
-    reader.skip(1);
+    RsSection section;
+    section.name = reader.readFixedString(32);
+    reader.skip(4); // number
+    section.startSec = reader.readF32LE();
+    section.endSec = reader.readF32LE();
+    reader.skip(8 + 36); // phrase iterations, string mask
+    return section;
 }
 
-void skipNewLinkedDifficulty(ByteReader& reader)
+RsAnchor readAnchor(ByteReader& reader)
 {
-    reader.readI32LE();
-    const auto count = reader.readArrayCount();
-    reader.skipArray(4, count);
-}
-
-void skipAction(ByteReader& reader)
-{
-    reader.skip(4);
-    reader.skip(256);
-}
-
-void skipEvent(ByteReader& reader)
-{
-    reader.skip(4);
-    reader.skip(256);
-}
-
-void skipTone(ByteReader& reader)
-{
-    reader.skip(8);
-}
-
-void skipDna(ByteReader& reader)
-{
-    reader.skip(8);
-}
-
-void skipSection(ByteReader& reader)
-{
-    reader.skip(32);
-    reader.readI32LE();
-    reader.skip(8);
-    reader.readI32LE();
-    reader.readI32LE();
-    reader.skip(36);
-}
-
-void skipAnchor(ByteReader& reader)
-{
-    reader.skip(16);
-    reader.readI8();
+    RsAnchor anchor;
+    anchor.startSec = reader.readF32LE();
+    anchor.endSec = reader.readF32LE();
+    reader.skip(8); // first and last note times
+    anchor.fret = reader.readI8();
     reader.skip(3);
-    reader.readI32LE();
-    reader.readI32LE();
+    anchor.width = reader.readI32LE();
+    reader.skip(4); // phrase iteration
+    return anchor;
 }
 
-void skipAnchorExtension(ByteReader& reader)
+RsHandShape readHandShape(ByteReader& reader)
 {
-    reader.skip(4);
-    reader.readI8();
-    reader.skip(7);
-}
-
-void skipFingerPrint(ByteReader& reader)
-{
-    reader.readI32LE();
-    reader.skip(16);
+    RsHandShape shape;
+    shape.chordId = reader.readI32LE();
+    shape.startSec = reader.readF32LE();
+    shape.endSec = reader.readF32LE();
+    reader.skip(8); // first and last note times
+    return shape;
 }
 
 RsNote readNote(ByteReader& reader)
 {
     RsNote note;
     note.mask = reader.readU32LE();
-    reader.skip(4);
-    reader.skip(4);
+    reader.skip(8); // flags, hash
     note.timeSec = reader.readF32LE();
     note.stringIndex = reader.readI8();
     note.fret = reader.readI8();
-    reader.skip(2);
+    reader.skip(2); // anchor
     note.chordId = reader.readI32LE();
-    reader.readI32LE();
-    reader.readI32LE();
-    reader.readI32LE();
-    reader.readI16LE();
-    reader.readI16LE();
-    reader.readI16LE();
-    reader.readI16LE();
-    reader.readI16LE();
+    note.chordNotesId = reader.readI32LE();
+    reader.skip(4); // phrase
+    note.phraseIteration = reader.readI32LE();
+    reader.skip(10); // hand shapes, neighbouring notes
     note.slideTo = reader.readI8();
     note.slideUnpitchTo = reader.readI8();
-    reader.skip(5);
-    reader.readI16LE();
+    note.leftHand = reader.readI8();
+    reader.skip(4); // tap, pick direction, slap, pluck: the mask has all we use
+    note.vibrato = reader.readI16LE();
     note.sustainSec = reader.readF32LE();
     note.maxBend = reader.readF32LE();
-    const auto bendCount = reader.readArrayCount();
-    for (int i = 0; i < bendCount; ++i)
-    {
-        RsBendPoint point;
-        point.timeSec = reader.readF32LE();
-        point.step = reader.readF32LE();
-        reader.skip(4);
-        if (point.timeSec > 0.0f || point.step != 0.0f)
-            note.bends.push_back(point);
-    }
-
+    note.bends = readArray(reader, 12, readBend);
     return note;
 }
 
@@ -205,140 +166,83 @@ RsLevel readLevel(ByteReader& reader)
 {
     RsLevel level;
     level.difficulty = reader.readI32LE();
-
-    const auto anchorCount = reader.readArrayCount();
-    for (int i = 0; i < anchorCount; ++i)
-        skipAnchor(reader);
-
-    const auto anchorExtCount = reader.readArrayCount();
-    for (int i = 0; i < anchorExtCount; ++i)
-        skipAnchorExtension(reader);
-
-    const auto handShapeCount = reader.readArrayCount();
-    for (int i = 0; i < handShapeCount; ++i)
-        skipFingerPrint(reader);
-
-    const auto arpeggioCount = reader.readArrayCount();
-    for (int i = 0; i < arpeggioCount; ++i)
-        skipFingerPrint(reader);
-
-    const auto noteCount = reader.readArrayCount();
-    for (int i = 0; i < noteCount; ++i)
-        level.notes.push_back(readNote(reader));
-
-    const auto avgCount = reader.readArrayCount();
-    reader.skipArray(4, avgCount);
-
-    const auto exclCount = reader.readArrayCount();
-    reader.skipArray(4, exclCount);
-
-    const auto allCount = reader.readArrayCount();
-    reader.skipArray(4, allCount);
-
+    level.anchors = readArray(reader, 28, readAnchor);
+    skipArray(reader, 12); // anchor extensions
+    level.handShapes = readArray(reader, 20, readHandShape);
+    for (auto& shape : readArray(reader, 20, readHandShape))
+    {
+        shape.arpeggio = true;
+        level.handShapes.push_back(shape);
+    }
+    level.notes = readArray(reader, 64, readNote);
+    skipArray(reader, 4); // note counts per phrase and iteration
+    skipArray(reader, 4);
+    skipArray(reader, 4);
     return level;
 }
 
-void skipArray(ByteReader& reader, const std::function<void(ByteReader&)>& skipFn)
+bool isZlibStart(std::span<const std::uint8_t> bytes)
 {
-    const auto count = reader.readArrayCount();
-    for (int i = 0; i < count; ++i)
-        skipFn(reader);
-}
-
-RsSng readUnpackedSng(const std::vector<std::uint8_t>& bytes)
-{
-    ByteReader reader(bytes);
-    RsSng sng;
-
-    const auto beatCount = reader.readArrayCount();
-    for (int i = 0; i < beatCount; ++i)
-    {
-        RsBeat beat;
-        beat.timeSec = reader.readF32LE();
-        reader.skip(2);
-        reader.skip(2);
-        reader.readI32LE();
-        reader.readI32LE();
-        sng.beats.push_back(beat);
-    }
-
-    const auto phraseCount = reader.readArrayCount();
-    for (int i = 0; i < phraseCount; ++i)
-        sng.phrases.push_back(readPhrase(reader));
-
-    const auto chordCount = reader.readArrayCount();
-    for (int i = 0; i < chordCount; ++i)
-        sng.chords.push_back(readChord(reader));
-
-    skipArray(reader, skipChordNotes);
-
-    const auto vocalCount = reader.readArrayCount();
-    for (int i = 0; i < vocalCount; ++i)
-        skipVocal(reader);
-
-    if (vocalCount > 0)
-    {
-        skipArray(reader, skipSymbolsHeader);
-        skipArray(reader, skipSymbolsTexture);
-        skipArray(reader, skipSymbolDefinition);
-    }
-
-    const auto phraseIterationCount = reader.readArrayCount();
-    for (int i = 0; i < phraseIterationCount; ++i)
-        sng.phraseIterations.push_back(readPhraseIteration(reader));
-    skipArray(reader, skipPhraseExtraInfo);
-    skipArray(reader, skipNewLinkedDifficulty);
-    skipArray(reader, skipAction);
-    skipArray(reader, skipEvent);
-    skipArray(reader, skipTone);
-    skipArray(reader, skipDna);
-    skipArray(reader, skipSection);
-
-    const auto levelCount = reader.readArrayCount();
-    for (int i = 0; i < levelCount; ++i)
-        sng.levels.push_back(readLevel(reader));
-
-    reader.skip(32);
-    sng.firstBeatLengthSec = reader.readF32LE();
-    sng.startTimeSec = reader.readF32LE();
-    sng.capo = reader.readI8();
-    reader.skip(32);
-    reader.readI16LE();
-    sng.songLengthSec = reader.readF32LE();
-    const auto tuningCount = reader.readArrayCount();
-    for (int i = 0; i < tuningCount; ++i)
-        sng.tuningSemitones.push_back(reader.readI16LE());
-    sng.firstNoteTimeSec = reader.readF32LE();
-    reader.readF32LE();
-    sng.maxDifficulty = reader.readI32LE();
-
-    return sng;
+    return bytes.size() >= 2 && bytes[0] == 0x78 && (bytes[0] * 256 + bytes[1]) % 31 == 0;
 }
 
 } // namespace
 
-std::vector<std::uint8_t> unpackSng(const std::vector<std::uint8_t>& packedBytes)
+std::vector<std::uint8_t> unpackSng(std::span<const std::uint8_t> packed)
 {
-    ByteReader reader(packedBytes);
+    ByteReader reader(packed);
     if (reader.readU32LE() != 0x4A)
-        throw std::runtime_error("Invalid SNG magic");
+        throw std::runtime_error("Not a Rocksmith 2014 PC or Mac arrangement");
+    reader.skip(4); // header flags
+    const auto iv = reader.take(16);
+    const auto payload = reader.take(reader.remaining());
 
-    reader.readU32LE();
-    const auto iv = reader.readBytes(16);
-    const auto remaining = packedBytes.data() + reader.position();
-    const auto remainingSize = packedBytes.size() - reader.position();
-    const auto decrypted = aesCtrDecryptSng({ remaining, remainingSize }, iv, {});
-
-    ByteReader decryptedReader(decrypted);
-    decryptedReader.readU32LE();
-    return zlibInflate({ decrypted.data() + decryptedReader.position(),
-                         decrypted.size() - decryptedReader.position() });
+    // Nothing in the file names its platform; only the right key reveals a zlib stream.
+    for (const auto platform : { SngPlatform::pc, SngPlatform::mac })
+    {
+        const auto plain = cryptSng(payload, iv, platform);
+        ByteReader plainReader(plain);
+        const auto unpackedSize = plainReader.readU32LE();
+        const auto compressed = plainReader.take(plainReader.remaining());
+        if (isZlibStart(compressed))
+            return zlibInflate(compressed, std::min<std::size_t>(unpackedSize, 1u << 28));
+    }
+    throw std::runtime_error("Unknown arrangement encryption");
 }
 
-RsSng parseSngBytes(const std::vector<std::uint8_t>& packedBytes)
+RsSng parseSng(std::span<const std::uint8_t> unpacked)
 {
-    const auto unpacked = unpackSng(packedBytes);
-    return readUnpackedSng(unpacked);
+    ByteReader reader(unpacked);
+    RsSng sng;
+    sng.beats = readArray(reader, 16, readBeat);
+    sng.phrases = readArray(reader, 44, readPhrase);
+    sng.chords = readArray(reader, 72, readChord);
+    sng.chordNotes = readArray(reader, 2376, readChordNotes);
+
+    sng.vocalCount = static_cast<int>(reader.readArrayCount(60));
+    reader.skip(static_cast<std::size_t>(sng.vocalCount) * 60);
+    if (sng.vocalCount > 0)
+        return sng; // lyrics only; nothing after this is playable
+
+    sng.phraseIterations = readArray(reader, 24, readPhraseIteration);
+    skipArray(reader, 16); // phrase extra info
+    for (auto linked = reader.readArrayCount(8); linked > 0; --linked)
+    {
+        reader.skip(4);
+        skipArray(reader, 4);
+    }
+    skipArray(reader, 260); // actions
+    skipArray(reader, 260); // events
+    skipArray(reader, 8);   // tones
+    skipArray(reader, 8);   // DNA
+    sng.sections = readArray(reader, 88, readSection);
+    sng.levels = readArray(reader, 36, readLevel);
+
+    reader.skip(32 + 8); // scoring, first beat length, start time
+    sng.capo = std::max<int>(0, reader.readI8());
+    reader.skip(32 + 2 + 4); // conversion date, part, song length
+    sng.tuning = readArray(reader, 2, [](ByteReader& r) { return static_cast<int>(r.readI16LE()); });
+    return sng;
 }
 
 } // namespace toanjam::ingest

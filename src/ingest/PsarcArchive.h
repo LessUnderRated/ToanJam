@@ -1,44 +1,43 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include <juce_core/juce_core.h>
 
 namespace toanjam::ingest
 {
 
-struct PsarcEntry
-{
-    std::vector<std::uint8_t> nameDigest;
-    std::uint32_t zIndexBegin = 0;
-    std::uint64_t length = 0;
-    std::uint64_t offset = 0;
-    int id = 0;
-};
-
+// Read-only view of a PSARC file. Entries are read from disk on demand, so opening a
+// large pack is cheap. Not thread safe: give each thread its own archive.
 class PsarcArchive
 {
 public:
-    static PsarcArchive openFile(const std::string& path);
+    explicit PsarcArchive(const juce::File& file); // throws std::runtime_error
 
-    [[nodiscard]] const std::vector<std::string>& manifest() const { return manifest_; }
-    [[nodiscard]] std::vector<std::uint8_t> extractByName(const std::string& name) const;
-    [[nodiscard]] std::optional<std::string> findFirst(const std::string& needle) const;
-    [[nodiscard]] std::vector<std::string> findAll(const std::string& needle) const;
-    [[nodiscard]] std::uint64_t uncompressedLength(const std::string& name) const;
+    const std::vector<std::string>& names() const { return names_; }
+    std::uint64_t length(const std::string& name) const; // uncompressed; 0 if missing
+    std::vector<std::uint8_t> extract(const std::string& name);
 
 private:
-    PsarcArchive() = default;
+    struct Entry
+    {
+        std::uint32_t firstBlock = 0;
+        std::uint64_t length = 0;
+        std::uint64_t offset = 0;
+    };
 
-    [[nodiscard]] std::vector<std::uint8_t> inflateEntry(const PsarcEntry& entry) const;
-    [[nodiscard]] int findEntryIndex(const std::string& name) const;
+    const Entry* find(const std::string& name) const;
+    std::vector<std::uint8_t> read(std::uint64_t offset, std::uint64_t size);
+    std::vector<std::uint8_t> inflate(const Entry& entry);
 
-    std::vector<std::uint8_t> fileData_;
-    std::uint32_t blockSizeAlloc_ = 65536;
-    std::vector<std::uint32_t> blockSizes_;
-    std::vector<PsarcEntry> entries_;
-    std::vector<std::string> manifest_;
+    std::unique_ptr<juce::FileInputStream> stream_;
+    std::uint32_t blockSize_ = 0;
+    std::vector<std::uint32_t> blockSizes_; // stored size of each block; 0 = a full raw block
+    std::vector<Entry> entries_;            // in the order of names_
+    std::vector<std::string> names_;
 };
 
 } // namespace toanjam::ingest
