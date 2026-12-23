@@ -28,10 +28,10 @@ constexpr Size sizeFor(ReverbType type)
     return { 1.45, 0.62 };
 }
 
-constexpr std::array kLineMs { 29.71, 33.13, 37.39, 41.93, 47.17, 52.73, 58.91, 65.37 };
+constexpr std::array kLineMs { 23.11, 25.73, 28.37, 29.71, 33.13, 35.89, 37.39, 40.07, 41.93, 45.31, 47.17, 50.53, 52.73, 56.09, 58.91, 65.37 };
 constexpr std::array kDiffuserMs { 4.77, 3.59, 12.73, 9.31 };
 constexpr double kLargest = 1.45;
-constexpr double kDriftMs = 0.25;
+constexpr double kDriftMs = 0.6;
 constexpr double kDriftHz = 0.6;
 constexpr double kLongestPreDelayMs = 150.0;
 } // namespace
@@ -141,19 +141,19 @@ void Reverb::control(const FxValues& values, bool jump)
             loss_[i] = static_cast<float>(loss);
             power += 1.0 / (1.0 - loss * loss);
         }
-        scale_ = 1.0 / std::sqrt(power / kLines);
+        scale_ = std::sqrt(8.0 / power);
     }
     if (tone_.step(values[FxParam::reverbTone], jump) || jump)
         damping_ = static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * std::min(0.45, 1400.0 * std::pow(2.0, tone_.value() * 0.36) / clock_.sampleRate)));
     preTap_.aim(1 + juce::roundToInt(values[FxParam::reverbPreDelay] * 0.001 * clock_.sampleRate), jump);
     dry_.step(dryGain(values[FxParam::reverbMix]), jump);
-    wet_.step(wetGain(values[FxParam::reverbMix]), jump);
+    wet_.step(wetGain(values[FxParam::reverbMix]) * scale_, jump);
 
     phase_ += kDriftHz * clock_.frames / clock_.sampleRate;
     phase_ -= std::floor(phase_);
     for (std::size_t i = 0; i < drift_.size(); ++i)
     {
-        const auto wobble = std::sin(2.0 * std::numbers::pi * (phase_ + 0.125 * static_cast<double>(i)));
+        const auto wobble = std::sin(2.0 * std::numbers::pi * (phase_ + static_cast<double>(i) / kLines));
         const auto target = static_cast<float>(kDriftMs * 0.001 * clock_.sampleRate * (0.5 + 0.5 * wobble));
         driftStep_[i] = jump ? 0.0f : (target - drift_[i]) / static_cast<float>(clock_.frames);
         if (jump)
@@ -195,7 +195,11 @@ void Reverb::process(Pair* samples, int count)
             dull_[line] += damping_ * (readLine(line, length_[line] + drift_[line]) * loss_[line] - dull_[line]);
             v[line] = dull_[line];
         }
-        const Pair wet(v[0] - v[2] + v[4] - v[6], v[1] - v[3] + v[5] - v[7]);
+        // Even lines to the left and odd ones to the right, with alternating signs.
+        std::array<float, 2> sides {};
+        for (std::size_t line = 0; line < v.size(); ++line)
+            sides[line % 2] += line % 4 < 2 ? v[line] : -v[line];
+        const Pair wet(sides[0], sides[1]);
 
         for (std::size_t span = 1; span < v.size(); span *= 2)
             for (std::size_t a = 0; a < v.size(); a += 2 * span)
@@ -210,9 +214,9 @@ void Reverb::process(Pair* samples, int count)
         known_ = juce::jmin(known_ + 1, lineSize_ - 1);
         const std::array<float, 2> feed { static_cast<float>(in.left()), static_cast<float>(in.right()) };
         for (std::size_t line = 0; line < v.size(); ++line)
-            memory_[line * static_cast<std::size_t>(lineSize_) + static_cast<std::size_t>(at_)] = feed[line % 2] + 0.35355339f * v[line];
+            memory_[line * static_cast<std::size_t>(lineSize_) + static_cast<std::size_t>(at_)] = feed[line % 2] + 0.25f * v[line]; // 1 / sqrt(kLines) keeps the matrix lossless
 
-        samples[i] = dry_.next() * x + wet_.next() * scale_ * wet;
+        samples[i] = dry_.next() * x + wet_.next() * wet;
     }
 }
 

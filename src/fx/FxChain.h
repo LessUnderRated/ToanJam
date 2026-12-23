@@ -8,11 +8,11 @@
 
 #include <JuceHeader.h>
 
+#include "audio/Mailbox.h"
 #include "fx/FxSettings.h"
 #include "fx/dsp/CabinetImpulse.h"
 #include "fx/dsp/Convolver.h"
 #include "fx/dsp/FxPath.h"
-#include "fx/dsp/Newest.h"
 
 namespace toanjam
 {
@@ -107,7 +107,7 @@ private:
     std::uint32_t serial_ = 0;
     fx::Clock clock_;
 
-    fx::Newest<Order> orders_;
+    Mailbox<Order> orders_;
     std::atomic<std::uint32_t> taken_ { 0 };
     std::array<std::atomic<const fx::Impulse*>, kPaths + 1> inUse_ {};
     std::atomic<double> bpm_ { 120.0 };

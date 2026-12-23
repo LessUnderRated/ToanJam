@@ -9,16 +9,16 @@ namespace toanjam
 namespace
 {
 constexpr std::array<FxModuleInfo, kFxModuleCount> kModules { {
-    { "input", "Input", "Trims the guitar's level and shuts out noise between notes" },
-    { "compressor", "Comp", "Evens out loud and quiet notes and lengthens sustain" },
-    { "drive", "Drive", "Overdrive, distortion or fuzz in front of the amp" },
-    { "amp", "Amp", "The amplifier's preamp, tone controls and power stage" },
-    { "cabinet", "Cab", "Speaker cabinet and microphone, or your own impulse response" },
-    { "eq", "EQ", "Five-band equaliser" },
-    { "modulation", "Mod", "Chorus, flanger, phaser or tremolo" },
-    { "delay", "Delay", "Echoes, free or in time with the song" },
-    { "reverb", "Reverb", "The room around the sound" },
-    { "output", "Output", "Level of the whole chain" } } };
+    { "input", "Input", "Input", "Trims the guitar's level and shuts out noise between notes" },
+    { "compressor", "Comp", "Compressor", "Evens out loud and quiet notes and lengthens sustain" },
+    { "drive", "Drive", "Drive", "Overdrive, distortion or fuzz in front of the amp" },
+    { "amp", "Amp", "Amp", "The amplifier's preamp, tone controls and power stage" },
+    { "cabinet", "Cab", "Cabinet", "Speaker cabinet and microphone, or your own impulse response" },
+    { "eq", "EQ", "Equaliser", "Five bands to fit the sound to the guitar and the song" },
+    { "modulation", "Mod", "Modulation", "Chorus, flanger, phaser or tremolo" },
+    { "delay", "Delay", "Delay", "Echoes, free or in time with the song" },
+    { "reverb", "Reverb", "Reverb", "The room around the sound" },
+    { "output", "Output", "Output", "Level of the whole chain" } } };
 
 const std::vector<FxParamInfo>& paramTable()
 {
@@ -159,11 +159,12 @@ FxValues::FxValues()
 void FxValues::set(FxParam param, float value)
 {
     const auto& info = infoFor(param);
-    if (!std::isfinite(value))
+    if (std::isnan(value))
         value = info.initial;
     value = juce::jlimit(info.low, info.high, value);
-    // Three decimals are all a preset file keeps, so what is saved is exactly what was heard.
-    (*this)[param] = info.isChoice() ? std::round(value) : std::round(value * 1000.0f) / 1000.0f;
+    // No finer than a preset file keeps it, so what is saved is exactly what was heard.
+    const auto whole = info.isChoice() || value >= 1000.0f;
+    (*this)[param] = whole ? std::round(value) : std::round(value * 1000.0f) / 1000.0f;
 }
 
 int FxValues::positionOf(FxModule module) const
@@ -181,6 +182,19 @@ void FxValues::move(FxModule module, int position)
         std::rotate(from, from + 1, to + 1);
     else
         std::rotate(to, from, from + 1);
+}
+
+bool hasEffect(FxParam param, const FxValues& values)
+{
+    const auto movement = values.choice<ModType>(FxParam::modType);
+    switch (param)
+    {
+        case FxParam::modFeedback: return movement == ModType::flanger || movement == ModType::phaser;
+        case FxParam::modMix: return movement != ModType::tremolo;
+        case FxParam::delayTime: return values[FxParam::delaySync] < 0.5f;
+        case FxParam::gateRelease: return values[FxParam::gateThreshold] > infoFor(FxParam::gateThreshold).low;
+        default: return true;
+    }
 }
 
 std::optional<double> syncedDelaySec(float delaySync, double bpm)

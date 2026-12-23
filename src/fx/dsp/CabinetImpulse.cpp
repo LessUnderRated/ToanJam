@@ -37,9 +37,9 @@ Box describe(CabModel model)
         case CabModel::vintage412:
             return { 104.0, 1.25, 4700.0, { { 140.0, 1.0, 1.5 }, { 420.0, 0.8, -3.5 }, { 1250.0, 1.3, 1.5 }, { 2300.0, 1.5, 5.0 }, { 3000.0, 4.0, -3.0 }, { 3900.0, 3.2, 4.0 } }, 1.35, 0.13, 0.31, 0.26 };
         case CabModel::modern412:
-            return { 82.0, 1.35, 5000.0, { { 120.0, 1.0, 2.5 }, { 380.0, 0.7, -5.0 }, { 900.0, 1.5, -1.0 }, { 2100.0, 1.8, 3.5 }, { 2800.0, 4.5, -3.5 }, { 3600.0, 2.4, 6.0 } }, 1.15, 0.15, 0.27, 0.24 };
+            return { 82.0, 1.35, 4700.0, { { 120.0, 1.0, 2.5 }, { 380.0, 0.7, -5.0 }, { 900.0, 1.5, -1.0 }, { 2100.0, 1.8, 3.5 }, { 2800.0, 4.5, -3.5 }, { 3600.0, 2.4, 4.5 } }, 1.15, 0.15, 0.27, 0.24 };
         case CabModel::bass410:
-            return { 58.0, 1.0, 4300.0, { { 110.0, 0.8, 2.0 }, { 480.0, 0.8, -3.5 }, { 1500.0, 1.3, 2.5 }, { 2600.0, 2.0, 3.5 }, { 3300.0, 4.0, -4.0 } }, 1.6, 0.12, 0.35, 0.22 };
+            return { 58.0, 1.0, 5200.0, { { 110.0, 0.8, 2.0 }, { 480.0, 0.8, -3.5 }, { 1500.0, 1.3, 2.5 }, { 2600.0, 2.0, 3.5 }, { 3300.0, 4.0, -4.0 }, { 4600.0, 2.5, 4.0 } }, 1.6, 0.12, 0.35, 0.22 };
         case CabModel::bass115:
         case CabModel::ownFile:
             break;
@@ -130,7 +130,7 @@ ImpulseSamples makeCabinetImpulse(CabModel model, double sampleRate)
         filter.reset();
         filter.process(sound.data(), count);
     };
-    filter.highPass(sampleRate, box.resonanceHz, box.resonanceQ);
+    filter.highPass(sampleRate, box.resonanceHz, 0, box.resonanceQ);
     apply();
     for (const auto& bump : box.cone)
     {
@@ -139,7 +139,7 @@ ImpulseSamples makeCabinetImpulse(CabModel model, double sampleRate)
     }
     for (const auto q : { 0.54, 1.31 }) // together a fourth order Butterworth low pass
     {
-        filter.lowPass(sampleRate, box.edgeHz, q);
+        filter.lowPass(sampleRate, box.edgeHz, 0, q);
         apply();
     }
     filter.lowPass(sampleRate, box.edgeHz * 1.9);

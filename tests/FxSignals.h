@@ -22,36 +22,41 @@ inline Signal sine(double hz, double seconds, double rate, double level)
     return result;
 }
 
-// Karplus-Strong string picked at a tenth of its length, dry as from a pickup.
-inline void addPluck(Signal& signal, double startSec, double hz, double lengthSec, double level, double rate, int seed = 1)
+// Karplus-Strong string picked at an eighth of its length. The pickup hears its velocity, which
+// starts out as a pulse wave, and rounds off the top.
+inline void addPluck(Signal& signal, double startSec, double hz, double lengthSec, double level, double rate)
 {
-    juce::Random random(seed);
     const auto period = rate / hz - 0.5;
     const auto size = static_cast<std::size_t>(period);
     const auto part = static_cast<float>(period - static_cast<double>(size));
-    Signal noise(size + 2), loop(size + 2);
-    auto smooth = 0.0f;
-    for (auto& sample : noise)
-        sample = smooth += 0.35f * (random.nextFloat() * 2.0f - 1.0f - smooth);
-    const auto pick = std::max<std::size_t>(1, size / 10);
-    auto peak = 1.0e-9f;
-    for (std::size_t i = 0; i < loop.size(); ++i)
-        peak = std::max(peak, std::abs(loop[i] = noise[i] - noise[(i + pick) % noise.size()]));
+    const auto count = size + 2;
+    Signal loop(count);
+    const auto rounding = static_cast<float>(1.0 - std::exp(-juce::MathConstants<double>::twoPi * 3800.0 / rate));
+    auto once = 0.0f, twice = 0.0f, peak = 1.0e-9f;
+    for (std::size_t i = 0; i < 3 * count; ++i)
+    {
+        once += rounding * ((i % count < count / 8 ? 0.875f : -0.125f) - once);
+        twice += rounding * (once - twice);
+        loop[i % count] = twice;
+        peak = std::max(peak, std::abs(twice));
+    }
+
     const auto loss = static_cast<float>(std::pow(0.001, 1.0 / (hz * 4.5))); // 4.5 s to -60 dB
     const auto start = static_cast<std::size_t>(startSec * rate);
     const auto length = static_cast<std::size_t>(lengthSec * rate);
     std::size_t at = 0;
     for (std::size_t i = 0; i < length && start + i < signal.size(); ++i)
     {
-        const auto n = loop.size();
-        const auto a = loop[(at + n - size) % n], b = loop[(at + n - size - 1) % n], c = loop[(at + n - size - 2 + n) % n];
-        const auto first = a + part * (b - a);
-        const auto second = b + part * (c - b);
-        const auto value = i < size ? loop[at] : loss * 0.5f * (first + second);
-        loop[at] = value;
-        at = (at + 1) % n;
+        if (i >= size)
+        {
+            const auto past = [&](std::size_t ago) { return loop[(at + 2 * count - ago) % count]; };
+            const auto a = past(size), b = past(size + 1), c = i > size + 1 ? past(size + 2 - count) : b;
+            loop[at] = loss * 0.5f * (a + part * (b - a) + b + part * (c - b));
+        }
+        const auto attack = std::min(1.0f, static_cast<float>(i) / static_cast<float>(0.001 * rate));
         const auto release = std::min(1.0f, static_cast<float>(length - i) / static_cast<float>(0.01 * rate));
-        signal[start + i] += static_cast<float>(level) * value / peak * release;
+        signal[start + i] += static_cast<float>(level) * loop[at] / peak * attack * release;
+        at = (at + 1) % count;
     }
 }
 
@@ -61,11 +66,10 @@ inline double noteHz(int midi) { return 440.0 * std::pow(2.0, (midi - 69) / 12.0
 inline Signal guitarPhrase(double rate)
 {
     Signal signal(static_cast<std::size_t>(8.0 * rate));
-    int seed = 1;
     const auto strum = [&](double at, std::initializer_list<int> notes, double length, double level)
     {
         for (const auto note : notes)
-            addPluck(signal, at += 0.008, noteHz(note), length, level, rate, ++seed);
+            addPluck(signal, at += 0.008, noteHz(note), length, level, rate);
     };
     strum(0.0, { 40, 47, 52, 56, 59, 64 }, 1.0, 0.11);
     strum(1.0, { 45, 52, 57, 61, 64 }, 1.0, 0.11);
@@ -75,7 +79,7 @@ inline Signal guitarPhrase(double rate)
         strum(4.0 + 0.125 * i, { 40, 47 }, 0.09, 0.2);
     const std::vector<int> line { 64, 67, 69, 71, 74, 76, 79, 81, 83, 81, 79, 76, 74, 76, 71, 76 };
     for (std::size_t i = 0; i < line.size(); ++i)
-        addPluck(signal, 5.0 + 0.1875 * static_cast<double>(i), noteHz(line[i]), 0.22, 0.25, rate, ++seed);
+        addPluck(signal, 5.0 + 0.1875 * static_cast<double>(i), noteHz(line[i]), 0.22, 0.25, rate);
     return signal;
 }
 
@@ -84,7 +88,7 @@ inline Signal bassPhrase(double rate)
     Signal signal(static_cast<std::size_t>(8.0 * rate));
     const std::vector<int> line { 28, 28, 40, 28, 33, 33, 45, 35, 31, 31, 43, 38, 36, 35, 33, 30, 28, 40, 28, 23, 28, 31, 33, 35, 38, 40, 43, 45, 47, 45, 43, 40 };
     for (std::size_t i = 0; i < line.size(); ++i)
-        addPluck(signal, 0.25 * static_cast<double>(i), noteHz(line[i]), 0.24, 0.35, rate, static_cast<int>(i) + 1);
+        addPluck(signal, 0.25 * static_cast<double>(i), noteHz(line[i]), 0.24, 0.35, rate);
     return signal;
 }
 

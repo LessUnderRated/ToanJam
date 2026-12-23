@@ -11,7 +11,7 @@ namespace toanjam::fx
 // Doubles the rate and halves it again with a polyphase half-band filter made of allpasses,
 // after Laurent de Soras' HIIR and juce::dsp::FilterDesign. It adds a few samples of delay
 // where a linear-phase filter would add dozens.
-class HalfBand
+class RateDoubler
 {
 public:
     void prepare(double highRate, double passBandHz);
@@ -83,7 +83,7 @@ private:
 
     int stages_ = kMaxStages;
     double highRate_ = 0.0;
-    std::array<HalfBand, kMaxStages> bands_;
+    std::array<RateDoubler, kMaxStages> bands_;
     std::array<std::vector<Pair>, kMaxStages> buffers_;
 };
 

@@ -34,7 +34,7 @@ private:
     GainGlide feedback_, dry_, wet_;
 };
 
-// Feedback delay network of eight lines with a Hadamard matrix (Jot), fed through allpass
+// Feedback delay network of sixteen lines with a Hadamard matrix (Jot), fed through allpass
 // diffusers. Every line loses exactly what it takes to reach -60 dB at the decay time.
 class Reverb final : public Unit
 {
@@ -45,7 +45,7 @@ public:
     void process(Pair* samples, int count) override;
 
 private:
-    static constexpr int kLines = 8;
+    static constexpr int kLines = 16;
     static constexpr int kDiffusers = 4;
 
     struct Diffuser
@@ -63,7 +63,7 @@ private:
     std::array<Diffuser, kDiffusers> diffusers_;
     double diffusion_ = 0.6;
 
-    std::vector<float> memory_; // eight lines, one after the other
+    std::vector<float> memory_; // all lines, one after the other
     int lineSize_ = 0;
     int at_ = 0;
     int known_ = 0;

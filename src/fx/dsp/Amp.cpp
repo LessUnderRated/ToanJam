@@ -9,6 +9,7 @@ namespace
 {
 constexpr double kKnobDb = 2.4; // per step of a tone knob
 constexpr double kBassHz = 120.0;
+constexpr double kMidQ = 0.6;
 constexpr double kPresenceHz = 4200.0;
 constexpr double kPresenceDb = 1.6;
 } // namespace
@@ -16,10 +17,10 @@ constexpr double kPresenceDb = 1.6;
 const AmpDesign& ampDesign(AmpVoicing voicing)
 {
     //    lowCut  push        stages gain        couple edge     bias  bass  mid          treble       power sag   out   even
-    static constexpr AmpDesign clean { 45.0, 2400.0, 2.0, 1, 2.0, 24.0, 20.0, 14000.0, 0.12, 2.0, 480.0, -4.5, 2600.0, 3.0, 0.9, 0.10, -7.5, 0.55 };
-    static constexpr AmpDesign crunch { 90.0, 1100.0, 4.0, 2, 12.0, 50.0, 30.0, 10000.0, 0.22, 1.0, 650.0, 1.5, 2400.0, 2.0, 1.1, 0.22, -17.0, 0.12 };
-    static constexpr AmpDesign highGain { 170.0, 1300.0, 6.0, 4, 34.0, 82.0, 60.0, 8500.0, 0.25, 3.5, 700.0, -3.0, 2500.0, 2.5, 1.0, 0.18, -18.0, 0.0 };
-    static constexpr AmpDesign bass { 25.0, 800.0, 2.5, 2, 2.0, 36.0, 12.0, 7000.0, 0.15, 2.0, 550.0, -1.5, 2200.0, 1.0, 0.9, 0.15, -11.5, 0.45 };
+    static constexpr AmpDesign clean { 45.0, 2400.0, 2.0, 1, 2.0, 24.0, 20.0, 14000.0, 0.12, 2.0, 480.0, -4.5, 2600.0, 2.5, 0.9, 0.10, -4.5, 0.40 };
+    static constexpr AmpDesign crunch { 90.0, 1100.0, 4.0, 2, 12.0, 50.0, 30.0, 10000.0, 0.22, 1.0, 650.0, 1.5, 2400.0, 2.0, 1.1, 0.22, -14.5, 0.12 };
+    static constexpr AmpDesign highGain { 140.0, 1200.0, 5.0, 4, 34.0, 80.0, 50.0, 7000.0, 0.25, 5.0, 700.0, -2.0, 2500.0, 0.5, 1.0, 0.18, -15.5, 0.0 };
+    static constexpr AmpDesign bass { 25.0, 800.0, 2.5, 2, 2.0, 36.0, 12.0, 7000.0, 0.15, 2.0, 550.0, -1.5, 2200.0, 2.5, 0.9, 0.15, -11.0, 0.25 };
     switch (voicing)
     {
         case AmpVoicing::clean: return clean;
@@ -30,8 +31,18 @@ const AmpDesign& ampDesign(AmpVoicing voicing)
     return bass;
 }
 
+double Amp::toneDbAt(const FxValues& values, double hz)
+{
+    const auto& design = ampDesign(values.choice<AmpVoicing>(FxParam::ampVoicing));
+    return lowShelfDbAt(hz, kBassHz, design.bassDb + (values[FxParam::ampBass] - 5.0) * kKnobDb)
+           + bellDbAt(hz, design.midHz, kMidQ, design.midDb + (values[FxParam::ampMid] - 5.0) * kKnobDb)
+           + highShelfDbAt(hz, design.trebleHz, design.trebleDb + (values[FxParam::ampTreble] - 5.0) * kKnobDb)
+           + highShelfDbAt(hz, kPresenceHz, (values[FxParam::ampPresence] - 5.0) * kPresenceDb);
+}
+
 void Amp::prepare(const Clock& clock)
 {
+    clock_ = clock;
     oversampler_.prepare(clock);
     const Clock high { oversampler_.highRate(), clock.frames * oversampler_.factor() };
     stageGain_.prepare(high);
@@ -64,8 +75,8 @@ void Amp::control(const FxValues& values, bool jump)
     if (jump)
     {
         design_ = &ampDesign(values.choice<AmpVoicing>(FxParam::ampVoicing));
-        lowCut_.set(rate, design_->lowCutHz);
-        push_.bell(rate, design_->pushHz, 0.5, design_->pushDb);
+        lowCut_.set(clock_.sampleRate, design_->lowCutHz);
+        push_.bell(clock_.sampleRate, design_->pushHz, 0.5, design_->pushDb);
         for (auto& filter : coupling_)
             filter.set(rate, design_->couplingHz);
         for (auto& filter : edge_)
@@ -77,25 +88,23 @@ void Amp::control(const FxValues& values, bool jump)
     const auto evened = design_->evenOut * (gainDb - 0.5 * (design_->cleanDb + design_->fullDb));
     volume_.step(fromDb(values[FxParam::ampVolume] + design_->outputDb - evened), jump);
 
+    const auto frames = jump ? 0 : clock_.frames;
+    const auto highFrames = frames * oversampler_.factor();
     if (bassKnob_.step(values[FxParam::ampBass], jump) || jump)
-        bass_.lowShelf(rate, kBassHz, design_->bassDb + (bassKnob_.value() - 5.0) * kKnobDb);
+        bass_.lowShelf(rate, kBassHz, design_->bassDb + (bassKnob_.value() - 5.0) * kKnobDb, highFrames);
     if (midKnob_.step(values[FxParam::ampMid], jump) || jump)
-        mid_.bell(rate, design_->midHz, 0.6, design_->midDb + (midKnob_.value() - 5.0) * kKnobDb);
+        mid_.bell(rate, design_->midHz, kMidQ, design_->midDb + (midKnob_.value() - 5.0) * kKnobDb, highFrames);
     if (trebleKnob_.step(values[FxParam::ampTreble], jump) || jump)
-        treble_.highShelf(rate, design_->trebleHz, design_->trebleDb + (trebleKnob_.value() - 5.0) * kKnobDb);
+        treble_.highShelf(rate, design_->trebleHz, design_->trebleDb + (trebleKnob_.value() - 5.0) * kKnobDb, highFrames);
     if (presenceKnob_.step(values[FxParam::ampPresence], jump) || jump)
-        presence_.highShelf(rate, kPresenceHz, (presenceKnob_.value() - 5.0) * kPresenceDb);
+        presence_.highShelf(clock_.sampleRate, kPresenceHz, (presenceKnob_.value() - 5.0) * kPresenceDb, frames);
 }
 
-void Amp::run(Pair* samples, int count)
+void Amp::distort(Pair* samples, int count)
 {
     std::array<Pair, Clock::kMaxFrames * 8> gains;
     for (int i = 0; i < count; ++i)
-    {
         gains[static_cast<std::size_t>(i)] = stageGain_.next();
-        samples[i] = lowCut_.highPass(samples[i]);
-    }
-    push_.process(samples, count);
 
     // Each stage is a loop of its own: the filters wait on their last sample, the rest does not.
     for (int stage = 0; stage < design_->stages; ++stage)
@@ -118,12 +127,15 @@ void Amp::run(Pair* samples, int count)
         load_ += (peak - load_) * (peak > load_ ? loadAttack_ : loadRelease_);
         samples[i] = softClip(driven * (1.0 / (1.0 + design_->sag * load_)));
     }
-    presence_.process(samples, count);
 }
 
 void Amp::process(Pair* samples, int count)
 {
-    oversampler_.run(samples, count, [this](Pair* high, int highCount) { run(high, highCount); });
+    for (int i = 0; i < count; ++i)
+        samples[i] = lowCut_.highPass(samples[i]);
+    push_.process(samples, count);
+    oversampler_.run(samples, count, [this](Pair* high, int highCount) { distort(high, highCount); });
+    presence_.process(samples, count);
     for (int i = 0; i < count; ++i)
         samples[i] = volume_.next() * dcBlock_.highPass(samples[i]);
 }

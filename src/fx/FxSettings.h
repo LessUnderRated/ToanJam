@@ -38,7 +38,8 @@ enum class ReverbType { room, plate, hall };
 struct FxModuleInfo
 {
     const char* key; // in preset files
-    const char* name;
+    const char* name;  // short, for the chain
+    const char* title; // in full
     const char* help;
 };
 
@@ -98,6 +99,9 @@ struct FxSettings : FxValues
 
     bool operator==(const FxSettings&) const = default;
 };
+
+// Whether a control does anything with the other settings as they are.
+bool hasEffect(FxParam param, const FxValues& values);
 
 // Length of a delay with the given setting of delaySync, or nothing when it is not synced.
 std::optional<double> syncedDelaySec(float delaySync, double bpm);

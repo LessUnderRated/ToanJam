@@ -9,7 +9,7 @@ constexpr double kPassBandHz = 19000.0;
 constexpr double kStopBandDb = -90.0;
 } // namespace
 
-void HalfBand::prepare(double highRate, double passBandHz)
+void RateDoubler::prepare(double highRate, double passBandHz)
 {
     const auto transition = juce::jlimit(0.05, 0.45, 2.0 * (0.25 - passBandHz / highRate));
     const auto design = juce::dsp::FilterDesign<double>::designIIRLowpassHalfBandPolyphaseAllpassMethod(transition, kStopBandDb);
@@ -28,14 +28,14 @@ void HalfBand::prepare(double highRate, double passBandHz)
     delay_ = 0.5 * (delays[0] + delays[1]);
 }
 
-void HalfBand::reset()
+void RateDoubler::reset()
 {
     for (auto* branches : { &up_, &down_ })
         for (auto& branch : *branches)
             branch.x = branch.y = {};
 }
 
-void HalfBand::up(const Pair* low, Pair* high, int lowCount)
+void RateDoubler::up(const Pair* low, Pair* high, int lowCount)
 {
     for (int i = 0; i < lowCount; ++i)
     {
@@ -44,7 +44,7 @@ void HalfBand::up(const Pair* low, Pair* high, int lowCount)
     }
 }
 
-void HalfBand::down(const Pair* high, Pair* low, int lowCount)
+void RateDoubler::down(const Pair* high, Pair* low, int lowCount)
 {
     for (int i = 0; i < lowCount; ++i)
         low[i] = 0.5 * (down_[0].process(high[2 * i + 1]) + down_[1].process(high[2 * i]));

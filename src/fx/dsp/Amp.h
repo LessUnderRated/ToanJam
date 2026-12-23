@@ -34,10 +34,13 @@ struct AmpDesign
 const AmpDesign& ampDesign(AmpVoicing voicing);
 
 // Input filter, up to four gain stages with filters between them, tone controls and a power
-// stage that sags. Everything that distorts, and what sits between, runs oversampled.
+// stage that sags. What distorts, and the filters between, run oversampled.
 class Amp final : public Unit
 {
 public:
+    // The tone controls together with the voicing's own balance, for drawing.
+    static double toneDbAt(const FxValues& values, double hz);
+
     void prepare(const Clock& clock) override;
     void reset() override;
     void control(const FxValues& values, bool jump) override;
@@ -48,8 +51,9 @@ public:
 private:
     static constexpr int kMaxStages = 4;
 
-    void run(Pair* samples, int count);
+    void distort(Pair* samples, int count); // at the high rate
 
+    Clock clock_;
     Oversampler oversampler_;
     const AmpDesign* design_ = nullptr;
 

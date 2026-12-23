@@ -12,6 +12,9 @@ namespace toanjam::fx
 class Cabinet final : public Unit
 {
 public:
+    // What the microphone and the cuts add to the impulse response, for drawing.
+    static double shapeDbAt(const FxValues& values, double hz);
+
     void prepare(const Clock& clock) override;
     void reset() override;
     void control(const FxValues& values, bool jump) override;
