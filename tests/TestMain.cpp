@@ -16,6 +16,7 @@ struct ConsoleRunner final : juce::UnitTestRunner
 // pictures of the 3D view instead; see HighwayTool.h.
 int main(int argc, char* argv[])
 {
+    juce::SystemStats::setApplicationCrashHandler([](void*) { std::cout << juce::SystemStats::getStackBacktrace() << std::endl; });
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String(argv[1]) == "--highway")
         return toanjam::runHighwayTool(juce::StringArray(argv + 2, argc - 2));

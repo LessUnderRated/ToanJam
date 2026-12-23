@@ -21,21 +21,21 @@ class TrackSynth
 {
 public:
     // font may be null; instruments it lacks use the built-in sounds.
-    TrackSynth(const TrackPlan& shape, double sampleRate, std::uint32_t seed, const SoundFont* font);
+    TrackSynth(const TrackEvents& shape, double sampleRate, std::uint32_t seed, const SoundFont* font);
 
-    static bool sameShape(const TrackPlan& a, const TrackPlan& b);
+    static bool sameShape(const TrackEvents& a, const TrackEvents& b);
 
     // Moves to a new place. Held notes of bowed, blown and keyed sounds are picked up midway.
-    void jump(const TrackPlan& plan, double songSec);
-    void relocate(const TrackPlan& plan, double songSec); // same place, edited notes
+    void jump(const TrackEvents& plan, double songSec);
+    void relocate(const TrackEvents& plan, double songSec); // same place, edited notes
     void releaseAll();
     void silence();
 
     // Starts a chunk. A track nobody hears costs nothing; one that is opened while the song
     // runs picks up the notes that are still held.
-    void begin(const TrackPlan& plan, bool audible, bool rolling, double songSec);
+    void begin(const TrackEvents& plan, bool audible, bool rolling, double songSec);
     // Adds this span's voices to the chunk; an inaudible track only lets the notes pass by.
-    void render(const TrackPlan& plan, const PlaySpan& span);
+    void render(const TrackEvents& plan, const PlaySpan& span);
     // Finishes the chunk. Returns false when it is silent and left/right hold nothing.
     bool finish(int frames);
     const float* left() const { return left_.data(); }
@@ -43,7 +43,7 @@ public:
     float reverb() const { return percussion_ ? 0.09f : instrument_->reverb; }
 
 private:
-    void trigger(const TrackPlan& plan, const NoteEvent& note, double heldSec);
+    void trigger(const TrackEvents& plan, const NoteEvent& note, double heldSec);
     void triggerDrum(const NoteEvent& note);
     void renderVoices(int offset, int frames, double secPerFrame);
 

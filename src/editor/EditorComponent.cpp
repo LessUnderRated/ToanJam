@@ -240,7 +240,7 @@ bool EditorComponent::keyPressed(const juce::KeyPress& key)
             return true;
         }
     }
-    return commands_.keyPressed(key);
+    return handlesShortcuts && commands_.keyPressed(key);
 }
 
 void EditorComponent::mouseDown(const juce::MouseEvent& e)

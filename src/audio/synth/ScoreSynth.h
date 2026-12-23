@@ -41,7 +41,7 @@ private:
 
     double sampleRate_;
     std::shared_ptr<const SoundFont> font_;
-    std::vector<TrackPlan> shape_; // without notes
+    std::vector<TrackEvents> shape_; // without notes
     std::vector<std::shared_ptr<TrackSynth>> tracks_;
     std::shared_ptr<Room> room_;
     std::array<float, kChunkFrames> sendLeft_ {};

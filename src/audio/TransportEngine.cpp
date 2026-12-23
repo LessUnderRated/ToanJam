@@ -419,7 +419,7 @@ void TransportEngine::setOutputGain(float gain)
 }
 
 float TransportEngine::getOutputGain() const { return getChannel(ChannelId::master).gain; }
-float TransportEngine::consumeOutputPeak() { return consumePeak(ChannelId::master); }
+float TransportEngine::consumeOutputPeak() { return core_->outputMeter().consume(); }
 
 void TransportEngine::setBackingEq(const BackingEq& eq)
 {

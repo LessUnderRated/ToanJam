@@ -19,7 +19,7 @@ public:
 
     void update()
     {
-        const auto peak = juce::jmax(transport_.consumePeak(ChannelId::master), level_ * 0.86f);
+        const auto peak = juce::jmax(transport_.consumeOutputPeak(), level_ * 0.86f);
         const auto gain = transport_.getChannel(ChannelId::master).gain;
         if (std::abs(peak - level_) > 0.002f || ! juce::exactlyEqual(gain, gain_))
         {

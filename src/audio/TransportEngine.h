@@ -84,7 +84,7 @@ public:
     void setPlaybackRate(double rate); // 0.25-2
     void setOutputGain(float gain);    // the master channel's gain
     float getOutputGain() const;
-    float consumeOutputPeak();
+    float consumeOutputPeak(); // after the limiter; does not disturb the master channel's meter
     void loadBackingFile(const std::string& path); // empty or unreadable = none
     void seek(double positionSec);
     void play();

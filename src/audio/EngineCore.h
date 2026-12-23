@@ -84,6 +84,7 @@ public:
     const PlayheadClock& clock() const { return clock_; }
     PeakMeter& meter(int strip) { return strips_[static_cast<std::size_t>(strip)].meter(); }
     PeakMeter& inputMeter(int side) { return inputMeters_[static_cast<std::size_t>(side)]; }
+    PeakMeter& outputMeter() { return outputMeter_; } // what leaves for the speakers
     const InputTap& inputTap() const { return inputTap_; }
     int latencyFrames() const { return limiter_.latencyFrames(); }
 
@@ -146,6 +147,7 @@ private:
     Limiter limiter_;
     StripArray strips_;
     std::array<PeakMeter, 2> inputMeters_;
+    PeakMeter outputMeter_;
     InputTap inputTap_;
     juce::MidiBuffer noMidi_;
 
