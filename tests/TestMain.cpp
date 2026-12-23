@@ -13,6 +13,7 @@ struct ConsoleRunner final : juce::UnitTestRunner
 // Optional argument: run only the tests whose category matches it.
 int main(int argc, char* argv[])
 {
+    juce::SystemStats::setApplicationCrashHandler([](void*) { std::cout << juce::SystemStats::getStackBacktrace() << std::endl; });
     juce::ScopedJuceInitialiser_GUI gui;
     ConsoleRunner runner;
     runner.setAssertOnFailure(false);

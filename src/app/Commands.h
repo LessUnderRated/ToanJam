@@ -8,7 +8,7 @@ namespace toanjam
 // App-level commands. The score editor registers its own from kFirstEditorCommand up.
 enum CommandId : juce::CommandID
 {
-    fileNew = 0x1000, fileOpen, fileSave, fileSaveAs, fileExport, filePrint, fileLibrary,
+    fileNew = 0x1000, fileOpen, fileSave, fileSaveAs, fileExport, fileMixDown, filePrint, fileLibrary,
     editUndo, editRedo,
     view3D, viewReader, viewEditor, viewToggleDock, viewFullScreen,
     transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
@@ -16,7 +16,7 @@ enum CommandId : juce::CommandID
     transportSlower, transportFaster, transportRecord,
     trackNext, trackPrevious, trackGhost,
     toolsTuner, toolsScales, toolsChords,
-    optionsPreferences, optionsAudio, optionsAssociate, helpAbout,
+    optionsPreferences,
     kFirstEditorCommand = 0x2000
 };
 

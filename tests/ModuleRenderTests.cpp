@@ -277,6 +277,13 @@ public:
         }
     }
 
+    // This object outlives JUCE's audio and MIDI services, so the engine must not.
+    void shutdown() override
+    {
+        transport_ = nullptr;
+        document_ = nullptr;
+    }
+
 private:
     // A click on every beat over a soft chord, long enough to cover the song.
     static void writeRecording(const juce::File& file)
