@@ -18,7 +18,7 @@ class HighwayComponent final : public juce::Component,
 public:
     explicit HighwayComponent(TransportEngine& transport);
 
-    void setSong(const Song* song);
+    void setSong(std::shared_ptr<const Song> song);
     void setActiveTrackIndex(std::size_t index);
     void setGhostNotesVisible(bool visible);
     void setGridOpacity(float opacity);
@@ -120,7 +120,7 @@ private:
 
     Mat4 mvp_ {};
     juce::CriticalSection renderLock_;
-    const Song* song_ = nullptr;
+    std::shared_ptr<const Song> song_;
     std::size_t activeTrackIndex_ = 0;
     std::atomic<bool> ghostNotesVisible_ { false };
     std::map<std::uint64_t, NoteDrawState> noteGlow_;

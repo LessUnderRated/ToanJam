@@ -36,6 +36,35 @@ double Song::bpmAt(double timeSec) const
     return bpm;
 }
 
+TimeSignatureEvent Song::timeSignatureAt(double timeSec) const
+{
+    TimeSignatureEvent result;
+    for (const auto& event : timeSignatures)
+    {
+        if (event.timeSec > timeSec + 1.0e-6)
+            break;
+        result = event;
+    }
+    return result;
+}
+
+void Song::rebuildBeatsFromTempoMap()
+{
+    beats.clear();
+    const auto end = durationSec();
+    auto time = 0.0;
+    for (int measure = 0; time <= end && beats.size() < 200000; ++measure)
+    {
+        const auto signature = timeSignatureAt(time);
+        const auto numerator = std::max(1, signature.numerator);
+        for (int beat = 0; beat < numerator; ++beat)
+        {
+            beats.push_back({ time, measure, beat });
+            time += 60.0 / std::clamp(bpmAt(time), 10.0, 1000.0) * 4.0 / std::max(1, signature.denominator);
+        }
+    }
+}
+
 const Track* Song::trackAt(std::size_t index) const
 {
     return index < tracks.size() ? &tracks[index] : nullptr;

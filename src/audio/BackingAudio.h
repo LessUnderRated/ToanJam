@@ -27,6 +27,7 @@ public:
     double getLengthSec() const;
     juce::int64 getSamplePosition() const;
     float consumeOutputPeak();
+    juce::AudioDeviceManager& getDeviceManager() { return deviceManager_; }
 
 private:
     class PeakMeterSource;

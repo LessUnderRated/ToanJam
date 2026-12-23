@@ -7,7 +7,7 @@
 #include "audio/TransportEngine.h"
 #include "highway/HighwayComponent.h"
 #include "ingest/CdlcLoader.h"
-#include "song/SongTypes.h"
+#include "song/SongDocument.h"
 
 namespace toanjam
 {
@@ -22,7 +22,8 @@ enum class ViewMode
 class MainComponent final : public juce::Component,
                             public juce::MenuBarModel,
                             public juce::FileDragAndDropTarget,
-                            public juce::Timer
+                            public juce::Timer,
+                            private SongDocument::Listener
 {
 public:
     explicit MainComponent(juce::File initialSong = {});
@@ -64,10 +65,10 @@ private:
         juce::String text_ { "0:00.0" };
     };
 
-    void loadFixtureSong();
-    void applySong(const Song& song, const juce::String& statusMessage = {});
+    void songReplaced() override;
+    void songEdited() override;
+    void activeTrackChanged() override;
     void refreshTrackBox();
-    void setActiveTrack(std::size_t index);
     void updateGhostButton();
     void setViewMode(ViewMode mode);
     void setBottomPage(int pageId);
@@ -80,8 +81,7 @@ private:
 
     Theme theme_;
     TransportEngine transport_;
-    Song song_;
-    std::size_t activeTrackIndex_ = 0;
+    SongDocument document_;
 
     juce::Label titleLabel_ { {}, "ToanJam" };
     juce::TextButton openButton_ { "Open" };

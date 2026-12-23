@@ -221,10 +221,10 @@ HighwayComponent::HighwayComponent(TransportEngine& transport)
     startTimerHz(60);
 }
 
-void HighwayComponent::setSong(const Song* song)
+void HighwayComponent::setSong(std::shared_ptr<const Song> song)
 {
     const juce::ScopedLock sl(renderLock_);
-    song_ = song;
+    song_ = std::move(song);
     noteGlow_.clear();
 }
 

@@ -72,6 +72,7 @@ Song makeFixtureSong()
         makeNote(8.0 * beat, 1, 5, 1.8),
     };
     song.tracks.push_back(std::move(rhythm));
+    song.rebuildBeatsFromTempoMap();
     return song;
 }
 

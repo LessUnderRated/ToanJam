@@ -259,7 +259,7 @@ MainComponent::MainComponent(juce::File initialSong)
     {
         const auto id = trackBox_.getSelectedId();
         if (id > 0)
-            setActiveTrack(static_cast<std::size_t>(id - 1));
+            document_.setActiveTrackIndex(static_cast<std::size_t>(id - 1));
     };
     ghostButton_.setClickingTogglesState(true);
     ghostButton_.setTooltip("Show the other guitar as grey ghost notes");
@@ -324,13 +324,14 @@ MainComponent::MainComponent(juce::File initialSong)
     };
 
     transport_.setListener([this] { updateTimeDisplay(); });
+    document_.addListener(this);
 
     if (initialSong.existsAsFile())
         loadSongFile(initialSong);
     else if (const auto defaultPsarc = ingest::findDefaultPsarc(); defaultPsarc.existsAsFile())
         loadSongFile(defaultPsarc);
     else
-        loadFixtureSong();
+        document_.openSong(makeFixtureSong());
 
     setViewMode(ViewMode::highway3d);
     setSize(1280, 800);
@@ -348,6 +349,7 @@ MainComponent::MainComponent(juce::File initialSong)
 
 MainComponent::~MainComponent()
 {
+    document_.removeListener(this);
     persistSessionSettings();
     appProperties_.saveIfNeeded();
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
@@ -393,81 +395,64 @@ void MainComponent::persistSessionSettings()
     settings->setValue("stringOpacity", static_cast<double>(stringOpacityKnob_.getValue()));
 }
 
-void MainComponent::loadFixtureSong()
-{
-    applySong(makeFixtureSong(), "Loaded fixture song");
-}
-
 void MainComponent::loadSongFile(const juce::File& file)
 {
-    if (file.getFileExtension().equalsIgnoreCase(".psarc"))
+    if (!file.hasFileExtension("psarc"))
     {
-        transport_.pause();
-        highway_.setSong(nullptr);
-
-        try
-        {
-            const auto result = ingest::loadImportedSong(file);
-            if (!result.ok())
-            {
-                highway_.setSong(&song_);
-                juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
-                                                       "Import failed",
-                                                       juce::String(result.error));
-                return;
-            }
-
-            applySong(result.song, "Loaded " + file.getFileName());
-            if (!result.audioError.empty())
-                juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
-                                                       "Audio",
-                                                       juce::String(result.audioError));
-        }
-        catch (const std::exception& ex)
-        {
-            highway_.setSong(&song_);
-            juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
-                                                   "Import failed",
-                                                   juce::String(ex.what()));
-        }
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, "Import",
+                                               "Import for " + file.getFileName() + " is not implemented yet.");
         return;
     }
 
-    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
-                                           "Import",
-                                           "Import for " + file.getFileName() + " is not implemented yet.");
+    auto result = ingest::loadImportedSong(file);
+    if (!result.ok())
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "Import failed",
+                                               juce::String(result.error));
+        return;
+    }
+
+    document_.openSong(std::move(result.song), file);
+    if (!result.audioError.empty())
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, "Audio", juce::String(result.audioError));
 }
 
-void MainComponent::applySong(const Song& song, const juce::String& statusMessage)
+void MainComponent::songReplaced()
 {
+    const auto song = document_.song();
     transport_.pause();
-    highway_.setSong(nullptr);
-
-    song_ = song;
-    transport_.setDurationSec(song_.durationSec());
+    transport_.setSong(song);
     transport_.seek(0.0);
-    if (song_.backingAudioPath.has_value())
-        transport_.loadBackingFile(*song_.backingAudioPath);
-    else
-        transport_.loadBackingFile({});
+    transport_.loadBackingFile(song->backingAudioPath.value_or(std::string()));
     rebuildExtraKnobs();
-    highway_.setSong(&song_);
-    setActiveTrack(0);
+    highway_.setSong(song);
+    highway_.setActiveTrackIndex(document_.activeTrackIndex());
     refreshTrackBox();
-    titleLabel_.setText(juce::String(song_.artist) + " - " + juce::String(song_.title), juce::dontSendNotification);
-    bpmLabel_.setText(juce::String(song_.bpmAt(0.0), 0), juce::dontSendNotification);
+    titleLabel_.setText(juce::String(song->artist) + " - " + juce::String(song->title), juce::dontSendNotification);
+    bpmLabel_.setText(juce::String(song->bpmAt(0.0), 0), juce::dontSendNotification);
     seekSlider_.setRange(0.0, juce::jmax(0.001, transport_.getDurationSec()), 0.001);
     seekSlider_.setValue(0.0, juce::dontSendNotification);
     updateTimeDisplay();
+}
 
-    juce::ignoreUnused(statusMessage);
+void MainComponent::songEdited()
+{
+    transport_.setSong(document_.song());
+    highway_.setSong(document_.song());
+    refreshTrackBox();
+}
+
+void MainComponent::activeTrackChanged()
+{
+    highway_.setActiveTrackIndex(document_.activeTrackIndex());
+    refreshTrackBox();
 }
 
 void MainComponent::refreshTrackBox()
 {
     trackBox_.clear(juce::dontSendNotification);
 
-    if (song_.tracks.empty())
+    if (document_.song()->tracks.empty())
     {
         trackBox_.addItem("No tracks", 1);
         trackBox_.setSelectedId(1, juce::dontSendNotification);
@@ -476,45 +461,28 @@ void MainComponent::refreshTrackBox()
         return;
     }
 
-    for (std::size_t i = 0; i < song_.tracks.size(); ++i)
+    for (std::size_t i = 0; i < document_.song()->tracks.size(); ++i)
     {
-        auto name = juce::String(song_.tracks[i].name);
+        auto name = juce::String(document_.song()->tracks[i].name);
         if (name.isEmpty())
             name = "Track " + juce::String(static_cast<int>(i + 1));
         trackBox_.addItem(name, static_cast<int>(i + 1));
     }
 
     trackBox_.setEnabled(true);
-    trackBox_.setSelectedId(static_cast<int>(activeTrackIndex_ + 1), juce::dontSendNotification);
+    trackBox_.setSelectedId(static_cast<int>(document_.activeTrackIndex() + 1), juce::dontSendNotification);
     updateGhostButton();
 }
 
 void MainComponent::updateGhostButton()
 {
-    const auto hasPartner = song_.ghostPartnerIndex(activeTrackIndex_).has_value();
+    const auto hasPartner = document_.song()->ghostPartnerIndex(document_.activeTrackIndex()).has_value();
     ghostButton_.setEnabled(hasPartner);
     if (!hasPartner && ghostButton_.getToggleState())
     {
         ghostButton_.setToggleState(false, juce::dontSendNotification);
         highway_.setGhostNotesVisible(false);
     }
-}
-
-void MainComponent::setActiveTrack(std::size_t index)
-{
-    if (song_.tracks.empty())
-    {
-        activeTrackIndex_ = 0;
-        highway_.setActiveTrackIndex(0);
-        updateGhostButton();
-        return;
-    }
-
-    activeTrackIndex_ = juce::jlimit(static_cast<std::size_t>(0), song_.tracks.size() - 1, index);
-    highway_.setActiveTrackIndex(activeTrackIndex_);
-    if (trackBox_.getNumItems() > 0 && trackBox_.getSelectedId() != static_cast<int>(activeTrackIndex_ + 1))
-        trackBox_.setSelectedId(static_cast<int>(activeTrackIndex_ + 1), juce::dontSendNotification);
-    updateGhostButton();
 }
 
 void MainComponent::setViewMode(ViewMode mode)
@@ -695,18 +663,18 @@ juce::PopupMenu MainComponent::getMenuForIndex(int topLevelMenuIndex, const juce
     }
     else if (menuName == "Track")
     {
-        if (song_.tracks.empty())
+        if (document_.song()->tracks.empty())
         {
             menu.addItem(200, "No tracks", false);
         }
         else
         {
-            for (std::size_t i = 0; i < song_.tracks.size(); ++i)
+            for (std::size_t i = 0; i < document_.song()->tracks.size(); ++i)
             {
-                auto name = juce::String(song_.tracks[i].name);
+                auto name = juce::String(document_.song()->tracks[i].name);
                 if (name.isEmpty())
                     name = "Track " + juce::String(static_cast<int>(i + 1));
-                menu.addItem(200 + static_cast<int>(i), name, true, i == activeTrackIndex_);
+                menu.addItem(200 + static_cast<int>(i), name, true, i == document_.activeTrackIndex());
             }
         }
     }
@@ -741,8 +709,8 @@ void MainComponent::menuItemSelected(int menuItemID, int topLevelMenuIndex)
         playButton_.triggerClick();
     else if (menuItemID == 21)
         transport_.stop();
-    else if (menuItemID >= 200 && menuItemID < 200 + static_cast<int>(song_.tracks.size()))
-        setActiveTrack(static_cast<std::size_t>(menuItemID - 200));
+    else if (menuItemID >= 200 && menuItemID < 200 + static_cast<int>(document_.song()->tracks.size()))
+        document_.setActiveTrackIndex(static_cast<std::size_t>(menuItemID - 200));
     else
         showStubMessage(getMenuBarNames()[topLevelMenuIndex]);
 }

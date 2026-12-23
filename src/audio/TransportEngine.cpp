@@ -31,6 +31,48 @@ void TransportEngine::clearLoop()
     loopEnabled_ = false;
 }
 
+LoopRegion TransportEngine::getLoopRegion() const
+{
+    return { loopStartSec_.load(), loopEndSec_.load(), loopEnabled_.load() };
+}
+
+void TransportEngine::setSong(std::shared_ptr<const Song> song)
+{
+    song_ = std::move(song);
+    durationSec_ = song_ != nullptr ? song_->durationSec() : 0.0;
+}
+
+void TransportEngine::setSpeedTrainer(const SpeedTrainer& trainer) { trainer_ = trainer; }
+SpeedTrainer TransportEngine::getSpeedTrainer() const { return trainer_; }
+void TransportEngine::setMetronomeEnabled(bool enabled) { metronome_ = enabled; }
+bool TransportEngine::isMetronomeEnabled() const { return metronome_; }
+void TransportEngine::setCountInMeasures(int measures) { countInMeasures_ = juce::jlimit(0, 4, measures); }
+int TransportEngine::getCountInMeasures() const { return countInMeasures_; }
+int TransportEngine::getCountInBeatsRemaining() const { return 0; }
+
+void TransportEngine::setChannel(ChannelId id, const ChannelState& state)
+{
+    channels_[id.value] = state;
+    if (id == ChannelId::master)
+        setOutputGain(state.muted ? 0.0f : state.gain);
+}
+
+ChannelState TransportEngine::getChannel(ChannelId id) const
+{
+    const auto it = channels_.find(id.value);
+    return it != channels_.end() ? it->second : ChannelState {};
+}
+
+float TransportEngine::consumePeak(ChannelId id)
+{
+    return id == ChannelId::master ? consumeOutputPeak() : 0.0f;
+}
+
+juce::AudioDeviceManager& TransportEngine::getDeviceManager()
+{
+    return backing_->getDeviceManager();
+}
+
 double TransportEngine::getPositionSec() const
 {
     return positionSec_.load();
