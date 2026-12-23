@@ -1,7 +1,9 @@
 #include <JuceHeader.h>
 
 #include "app/MainComponent.h"
+#include "app/Preferences.h"
 #include "library/SongPicker.h"
+#include "song/FixtureSong.h"
 
 namespace toanjam
 {
@@ -24,11 +26,15 @@ public:
             beginTest("every command has a name and no two share a key");
             juce::Array<juce::CommandID> ids;
             window.getAllCommands(ids);
+            const auto windowCommands = ids.size();
+            window.getNextCommandTarget()->getAllCommands(ids); // the score editor's
+            expectGreaterThan(ids.size(), windowCommands);
             std::map<juce::String, juce::String> keys;
-            for (const auto id : ids)
+            for (int i = 0; i < ids.size(); ++i)
             {
+                const auto id = ids[i];
                 juce::ApplicationCommandInfo info(id);
-                window.getCommandInfo(id, info);
+                (i < windowCommands ? &window : window.getNextCommandTarget())->getCommandInfo(id, info);
                 expect(info.shortName.isNotEmpty(), "unnamed command " + juce::String::toHexString(id));
                 for (const auto& key : info.defaultKeypresses)
                 {
@@ -46,8 +52,44 @@ public:
                 snapshot(window, "shell-" + juce::String(size.x));
             }
             window.setSize(1280, 800);
-            window.invoke(juce::ApplicationCommandTarget::InvocationInfo(fileLibrary), false);
-            snapshot(window, "library");
+            for (const auto& [command, picture] : { std::pair { fileLibrary, "library" }, std::pair { viewReader, "reader" },
+                                                    std::pair { viewEditor, "editor" }, std::pair { view3D, "highway" } })
+            {
+                window.invoke(juce::ApplicationCommandTarget::InvocationInfo(command), false);
+                snapshot(window, picture);
+            }
+
+            beginTest("every tool window can be built, more than once");
+            for (const auto& [command, picture] : { std::pair { optionsPreferences, "tool-preferences" }, std::pair { transportTrainer, "tool-trainer" },
+                                                    std::pair { toolsTuner, "tool-tuner" }, std::pair { toolsScales, "tool-scales" },
+                                                    std::pair { toolsChords, "tool-chords" } })
+            {
+                window.toolWindow(command);
+                auto* content = window.toolWindow(command).getContentComponent();
+                expect(content != nullptr && content->getWidth() > 200 && content->getHeight() > 150, picture);
+                snapshot(*content, picture);
+            }
+        }
+
+        beginTest("a project brings back its mixer and loop");
+        {
+            TransportEngine first(TransportEngine::Output::manual), second(TransportEngine::Output::manual);
+            const auto song = std::make_shared<const Song>(makeFixtureSong());
+            first.setSong(song);
+            second.setSong(song);
+            first.setChannel(ChannelId::track(1), { 0.4f, -0.5f, true, false });
+            first.setChannel(ChannelId::backing, { 1.2f, 0.0f, false, true });
+            first.setLoopRegion(1.0, 3.0, true);
+            const auto stored = juce::JSON::parse(juce::JSON::toString(practiceStateToVar(first, 2)));
+            applyPracticeState(second, stored, 2);
+            const auto track = second.getChannel(ChannelId::track(1));
+            expectWithinAbsoluteError(track.gain, 0.4f, 1.0e-5f);
+            expectWithinAbsoluteError(track.pan, -0.5f, 1.0e-5f);
+            expect(track.muted);
+            expect(second.getChannel(ChannelId::backing).solo);
+            expect(second.getLoopRegion().isActive());
+            expectWithinAbsoluteError(second.getLoopRegion().endSec, 3.0, 1.0e-9);
+            applyPracticeState(second, juce::var("nonsense"), 2); // from a damaged project
         }
         folder.deleteRecursively();
 
@@ -70,6 +112,39 @@ public:
         expectEquals(picker.getNumRows(), 0);
         picker.search({});
         snapshot(picker, "song-picker");
+
+        beginTest("preference pages report changes and only one shows at a time");
+        Theme theme;
+        Preferences preferences;
+        preferences.setLookAndFeel(&theme);
+        auto switched = false;
+        auto chosen = -1;
+        auto first = std::make_unique<SettingsPage>();
+        first->addHeading("Appearance");
+        first->addChoice("Theme", { "Dark", "Light" }, 0, [&](int index) { chosen = index; });
+        first->addHeading("Computer");
+        first->addSwitch("Keep the screen on while playing", false, [&](bool on) { switched = on; });
+        first->addButton("Open .psarc files with ToanJam", "Set as default", [] {});
+        first->addText("One line\nand another");
+        auto& page = *first;
+        preferences.addPage("General", std::move(first));
+        auto second = std::make_unique<SettingsPage>();
+        auto& other = *second;
+        preferences.addPage("About", std::move(second));
+        expect(page.isVisible() && !other.isVisible());
+        for (auto* child : page.getChildren())
+        {
+            if (auto* toggle = dynamic_cast<juce::ToggleButton*>(child))
+                toggle->setToggleState(true, juce::sendNotificationSync);
+            if (auto* box = dynamic_cast<juce::ComboBox*>(child))
+                box->setSelectedItemIndex(1, juce::sendNotificationSync);
+        }
+        expect(switched);
+        expectEquals(chosen, 1);
+        snapshot(preferences, "preferences");
+        preferences.showPage(1);
+        expect(!page.isVisible() && other.isVisible());
+        preferences.setLookAndFeel(nullptr);
     }
 
 private:
