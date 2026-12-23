@@ -32,6 +32,7 @@ juce_add_binary_data(ToanJamAssets
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
+        third_party/bravura/Bravura.otf
         third_party/ww2ogg/packed_codebooks_aoTuV_603.bin)
 
 # All app code except the entry point, so the app and the tests share one build of it.

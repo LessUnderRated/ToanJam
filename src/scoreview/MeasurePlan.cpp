@@ -1,0 +1,492 @@
+#include "scoreview/MeasurePlan.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "scoreview/MusicFont.h"
+#include "scoreview/Pitch.h"
+#include "scoreview/ScoreStyle.h"
+#include "scoreview/StaffCanvas.h"
+
+namespace toanjam
+{
+
+namespace
+{
+constexpr float kColumnGap = 0.45f;
+
+// Ideal room after a value; each doubling of its length widens it by the same factor.
+float springWidth(double ticks)
+{
+    return 2.3f * static_cast<float>(std::pow(1.38, std::log2(juce::jmax(20.0, ticks) / 240.0)));
+}
+
+char32_t headGlyph(const ScoreNote& note, const Duration& duration, bool drums)
+{
+    const auto pick = [&](char32_t whole, char32_t half, char32_t black)
+    {
+        return duration.denominator == 1 ? whole : duration.denominator == 2 ? half : black;
+    };
+    using Head = DrumSymbol::Head;
+    const auto shape = drums ? drumSymbol(note.fret).head : Head::normal;
+    if (shape == Head::circledCross)
+        return glyphs::headCircleX;
+    if (shape == Head::triangle)
+        return pick(glyphs::headTriangleWhole, glyphs::headTriangleHalf, glyphs::headTriangleBlack);
+    if (shape == Head::cross || (!drums && hasTechnique(note.techniques, Technique::mute)))
+        return pick(glyphs::headXWhole, glyphs::headXHalf, glyphs::headXBlack);
+    if (shape == Head::diamond || (!drums && note.harmonic != HarmonicType::none))
+        return pick(glyphs::headDiamondWhole, glyphs::headDiamondHalf, glyphs::headDiamondBlack);
+    return pick(glyphs::headWhole, glyphs::headHalf, glyphs::headBlack);
+}
+
+char32_t accidentalGlyph(int alter)
+{
+    switch (alter)
+    {
+        case -2: return glyphs::accidentalDoubleFlat;
+        case -1: return glyphs::accidentalFlat;
+        case 1: return glyphs::accidentalSharp;
+        case 2: return glyphs::accidentalDoubleSharp;
+        default: return glyphs::accidentalNatural;
+    }
+}
+
+FretLabel fretLabel(const ScoreNote& note)
+{
+    juce::String text = hasTechnique(note.techniques, Technique::mute) ? juce::String("X") : juce::String(note.fret);
+    if (note.harmonic != HarmonicType::none)
+        text = "<" + text + ">";
+    if (note.tied || hasTechnique(note.techniques, Technique::ghostNote))
+        text = "(" + text + ")";
+    return { text, textWidth(text, style::kFret) };
+}
+
+// Every rise, hold and release of a bend needs its own stretch of arrow.
+float bendWidth(const ScoreNote& note)
+{
+    return note.bend.empty() ? 0.0f : 0.4f + 0.9f * static_cast<float>(juce::jmin(5, static_cast<int>(note.bend.size()) - 1));
+}
+
+// Works out one measure; the accidentals in force are the state that needs an object.
+class Planner
+{
+public:
+    Planner(const ScoreTrack& track, MeasurePlan& plan, bool staff, bool tab)
+        : track_(track), plan_(plan), staff_(staff), tab_(tab)
+    {
+    }
+
+    void run()
+    {
+        addBeats();
+        addColumns();
+        if (staff_)
+        {
+            chooseStems();
+            for (std::size_t c = 0; c < plan_.columns.size(); ++c)
+                placeHeads(c);
+        }
+        measureInk();
+        setSprings();
+    }
+
+private:
+    void addBeats()
+    {
+        const auto clefStep = bottomLineStep(plan_.content->clef);
+        for (int v = 0; v < 2; ++v)
+        {
+            const auto& voice = plan_.content->voices[static_cast<std::size_t>(v)];
+            const auto offset = static_cast<int>(plan_.beats.size());
+            plan_.voiceStart[v] = offset;
+            const auto spans = beatSpans(voice);
+            for (std::size_t i = 0; i < voice.beats.size(); ++i)
+            {
+                BeatPlan beat;
+                beat.beat = &voice.beats[i];
+                beat.voice = v;
+                beat.index = static_cast<int>(i);
+                beat.span = spans[i];
+                for (std::size_t n = 0; n < beat.beat->notes.size(); ++n)
+                {
+                    const auto& note = beat.beat->notes[n];
+                    beat.frets.push_back(fretLabel(note));
+                    HeadPlan head;
+                    head.note = static_cast<int>(n);
+                    if (track_.percussion)
+                    {
+                        const auto symbol = drumSymbol(note.fret);
+                        head.staffStep = symbol.staffStep;
+                        head.openMark = symbol.open;
+                    }
+                    else
+                    {
+                        head.staffStep = spellPitch(writtenPitch(track_, note), plan_.fifths()).step - clefStep;
+                    }
+                    head.glyph = headGlyph(note, beat.beat->duration, track_.percussion);
+                    beat.heads.push_back(head);
+                }
+                std::stable_sort(beat.heads.begin(), beat.heads.end(),
+                                 [](const HeadPlan& a, const HeadPlan& b) { return a.staffStep < b.staffStep; });
+                for (const auto& head : beat.heads)
+                    beat.headWidth = head.glyph == glyphs::headWhole ? musicGlyph(head.glyph).bounds.getWidth()
+                                                                     : beat.headWidth;
+                plan_.beats.push_back(std::move(beat));
+            }
+            for (auto group : beamGroups(voice, *plan_.header))
+                plan_.beams.push_back({ group.first + offset, group.last + offset });
+            for (auto group : tupletGroups(voice))
+            {
+                group.first += offset;
+                group.last += offset;
+                plan_.tuplets.push_back(group);
+            }
+            if (!spans.empty())
+                plan_.endTick = juce::jmax(plan_.endTick, spans.back().end());
+        }
+        plan_.endTick = juce::jmax(plan_.endTick, plan_.header->ticks());
+
+        const auto sounds = [&](int v)
+        {
+            return std::any_of(plan_.beats.begin(), plan_.beats.end(),
+                               [v](const BeatPlan& b) { return b.voice == v && !b.beat->isRest(); });
+        };
+        plan_.polyphonic = sounds(1) && plan_.voiceStart[1] > 0;
+        for (std::size_t g = 0; g < plan_.beams.size(); ++g)
+            for (int i = plan_.beams[g].first; i <= plan_.beams[g].last; ++i)
+                plan_.beats[static_cast<std::size_t>(i)].beam = static_cast<int>(g);
+
+        // The second voice only shows its rests where it has something to say.
+        if (!plan_.polyphonic && plan_.voiceStart[1] > 0)
+            for (auto& beat : plan_.beats)
+                beat.hidden = beat.voice == 1;
+        for (auto& beat : plan_.beats)
+            if (beat.voice == 1 && beat.beat->isRest())
+                for (int i = 0; i < plan_.voiceStart[1]; ++i)
+                {
+                    const auto& other = plan_.beats[static_cast<std::size_t>(i)];
+                    if (other.beat->isRest() && other.span.start == beat.span.start
+                        && other.beat->duration == beat.beat->duration)
+                        beat.hidden = true;
+                }
+    }
+
+    void addColumns()
+    {
+        std::vector<int> ticks;
+        for (const auto& beat : plan_.beats)
+            ticks.push_back(beat.span.start);
+        std::sort(ticks.begin(), ticks.end());
+        // Rounding can put the same moment in two voices a tick apart.
+        for (const auto tick : ticks)
+            if (plan_.columns.empty() || tick - plan_.columns.back().tick > 2)
+                plan_.columns.push_back({ tick });
+        if (plan_.columns.empty())
+            plan_.columns.push_back({ 0 });
+
+        members_.resize(plan_.columns.size());
+        for (std::size_t i = 0; i < plan_.beats.size(); ++i)
+        {
+            auto column = plan_.columns.size() - 1;
+            while (column > 0 && plan_.columns[column].tick > plan_.beats[i].span.start)
+                --column;
+            plan_.beats[i].column = column;
+            members_[column].push_back(i);
+        }
+    }
+
+    void chooseStems()
+    {
+        const auto up = [](int low, int high) { return high - 4 < 4 - low; };
+        for (auto& beat : plan_.beats)
+            beat.stemUp = plan_.polyphonic ? beat.voice == 0
+                                           : beat.heads.empty()
+                                                 || up(beat.heads.front().staffStep, beat.heads.back().staffStep);
+        if (plan_.polyphonic)
+            return;
+        for (const auto& group : plan_.beams)
+        {
+            auto low = 1000, high = -1000;
+            for (int i = group.first; i <= group.last; ++i)
+            {
+                const auto& heads = plan_.beats[static_cast<std::size_t>(i)].heads;
+                low = juce::jmin(low, heads.front().staffStep);
+                high = juce::jmax(high, heads.back().staffStep);
+            }
+            for (int i = group.first; i <= group.last; ++i)
+                plan_.beats[static_cast<std::size_t>(i)].stemUp = up(low, high);
+        }
+    }
+
+    void placeHeads(std::size_t column)
+    {
+        BeatPlan* sounding[2] {};
+        for (const auto i : members_[column])
+        {
+            auto& beat = plan_.beats[i];
+            if (beat.heads.empty())
+                continue;
+            sounding[beat.voice] = &beat;
+
+            // Walk away from the stem's far end, putting every other note of a cluster across the stem.
+            auto previousStep = -1000;
+            auto previousMoved = false;
+            const auto count = beat.heads.size();
+            for (std::size_t n = 0; n < count; ++n)
+            {
+                auto& head = beat.heads[beat.stemUp ? n : count - 1 - n];
+                previousMoved = std::abs(head.staffStep - previousStep) <= 1 && !previousMoved;
+                previousStep = head.staffStep;
+                head.dx = !previousMoved ? 0.0f : beat.stemUp ? beat.headWidth - 0.12f : 0.12f - beat.headWidth;
+            }
+        }
+
+        if (sounding[0] != nullptr && sounding[1] != nullptr)
+        {
+            const auto gap = sounding[0]->heads.front().staffStep - sounding[1]->heads.back().staffStep;
+            const auto sameHead = sounding[0]->heads.front().glyph == sounding[1]->heads.back().glyph
+                               && sounding[0]->beat->duration.dots == sounding[1]->beat->duration.dots;
+            if (gap == 1)
+                sounding[1]->dx = sounding[0]->headWidth - 0.12f;
+            else if (gap < 0 || (gap == 0 && !sameHead))
+                sounding[1]->dx = sounding[0]->headWidth + 0.2f;
+        }
+
+        if (!track_.percussion)
+            placeAccidentals(column);
+        placeDots(column);
+    }
+
+    char32_t requiredAccidental(const SpelledPitch& pitch)
+    {
+        const auto it = inForce_.find(pitch.step);
+        const auto current = it != inForce_.end() ? it->second : keyAlteration(pitch.letter(), plan_.fifths());
+        if (current == pitch.alter)
+            return 0;
+        inForce_[pitch.step] = pitch.alter;
+        return accidentalGlyph(pitch.alter);
+    }
+
+    void placeAccidentals(std::size_t column)
+    {
+        struct Pending
+        {
+            HeadPlan* head;
+            float beatDx;
+        };
+        std::vector<Pending> pending;
+        auto headsLeft = 0.0f;
+        for (const auto i : members_[column])
+        {
+            auto& beat = plan_.beats[i];
+            for (auto& head : beat.heads)
+            {
+                const auto& note = beat.beat->notes[static_cast<std::size_t>(head.note)];
+                headsLeft = juce::jmin(headsLeft, beat.dx + head.dx);
+                const auto written = writtenPitch(track_, note);
+                if (note.grace)
+                {
+                    const auto pitch = spellPitch(written - note.fret + note.grace->fret, plan_.fifths());
+                    head.graceStep = pitch.step - bottomLineStep(plan_.content->clef);
+                    head.graceAccidental = requiredAccidental(pitch);
+                }
+                if (note.tied)
+                    continue; // the note it continues already carries the accidental
+                head.accidental = requiredAccidental(spellPitch(written, plan_.fifths()));
+                if (head.accidental != 0)
+                    pending.push_back({ &head, beat.dx });
+            }
+        }
+
+        // Outermost notes first, alternating top and bottom, each as close to the chord as it fits.
+        std::sort(pending.begin(), pending.end(),
+                  [](const Pending& a, const Pending& b) { return a.head->staffStep > b.head->staffStep; });
+        std::vector<juce::Rectangle<float>> placed;
+        for (std::size_t n = 0; n < pending.size(); ++n)
+        {
+            auto& entry = pending[n % 2 == 0 ? n / 2 : pending.size() - 1 - n / 2];
+            const auto shape = musicGlyph(entry.head->accidental).bounds;
+            auto area = shape.withPosition(headsLeft - 0.22f - shape.getWidth(), entry.head->y() + shape.getY());
+            for (auto moved = true; moved;)
+            {
+                moved = false;
+                for (const auto& other : placed)
+                    if (area.expanded(0.1f, 0.0f).intersects(other))
+                    {
+                        area.setX(other.getX() - 0.12f - area.getWidth());
+                        moved = true;
+                    }
+            }
+            placed.push_back(area);
+            entry.head->accidentalDx = area.getX() - shape.getX() - entry.beatDx;
+        }
+    }
+
+    void placeDots(std::size_t column)
+    {
+        auto right = 0.0f;
+        for (const auto i : members_[column])
+            for (const auto& head : plan_.beats[i].heads)
+                right = juce::jmax(right, plan_.beats[i].dx + head.dx + plan_.beats[i].headWidth);
+        for (const auto i : members_[column])
+            plan_.beats[i].dotsDx = right + 0.35f - plan_.beats[i].dx;
+    }
+
+    void measureInk()
+    {
+        for (std::size_t c = 0; c < plan_.columns.size(); ++c)
+        {
+            auto left = 0.0f, right = 1.0f;
+            for (const auto i : members_[c])
+            {
+                auto& beat = plan_.beats[i];
+                if (beat.hidden)
+                    continue;
+                auto beatLeft = 0.0f, beatRight = beat.headWidth;
+                if (staff_)
+                {
+                    if (beat.beat->isRest())
+                        beatRight = 1.3f;
+                    for (const auto& head : beat.heads)
+                    {
+                        beatLeft = juce::jmin(beatLeft, head.dx, head.accidental != 0 ? head.accidentalDx : 0.0f);
+                        beatRight = juce::jmax(beatRight, head.dx + beat.headWidth);
+                    }
+                    if (beat.beat->duration.dots > 0)
+                        beatRight = juce::jmax(beatRight, beat.dotsDx + 0.65f * static_cast<float>(beat.beat->duration.dots));
+                    if (beat.beam < 0 && beat.stemUp && !beat.heads.empty() && beamCount(beat.beat->duration) > 0)
+                        beatRight = juce::jmax(beatRight, beat.headWidth + 0.85f);
+                    if (std::any_of(beat.beat->notes.begin(), beat.beat->notes.end(), [](const ScoreNote& n)
+                                    { return hasTechnique(n.techniques, Technique::ghostNote); }))
+                    {
+                        beatLeft -= 0.35f;
+                        beatRight += 0.35f;
+                    }
+                }
+                if (tab_)
+                {
+                    for (const auto& label : beat.frets)
+                    {
+                        beatLeft = juce::jmin(beatLeft, (beat.headWidth - label.width) * 0.5f);
+                        beatRight = juce::jmax(beatRight, (beat.headWidth + label.width) * 0.5f);
+                    }
+                    for (const auto& note : beat.beat->notes)
+                    {
+                        if (note.trillFret >= 0)
+                            beatRight = juce::jmax(beatRight, beat.headWidth + 1.9f);
+                        beatRight = juce::jmax(beatRight, beat.headWidth + bendWidth(note));
+                    }
+                }
+                if (beat.beat->stroke == Stroke::down || beat.beat->stroke == Stroke::up)
+                    beatLeft -= 1.0f;
+                if (beat.hasGrace())
+                {
+                    auto width = 1.5f;
+                    for (const auto& head : beat.heads)
+                        if (head.graceAccidental != 0)
+                            width = 2.1f;
+                    beatLeft -= width;
+                    beat.graceDx = beatLeft;
+                }
+                left = juce::jmin(left, beat.dx + beatLeft);
+                right = juce::jmax(right, beat.dx + beatRight);
+            }
+            plan_.columns[c].left = -left;
+            plan_.columns[c].right = right;
+        }
+    }
+
+    void setSprings()
+    {
+        auto& columns = plan_.columns;
+        for (std::size_t c = 0; c < columns.size(); ++c)
+        {
+            const auto last = c + 1 == columns.size();
+            const auto next = last ? plan_.endTick : columns[c + 1].tick;
+            const auto gap = static_cast<double>(juce::jmax(20, next - columns[c].tick));
+
+            // Where a longer value sounds on under a shorter one, spacing follows the shorter.
+            auto shortest = gap;
+            for (const auto& beat : plan_.beats)
+                if (!beat.hidden && beat.span.start <= columns[c].tick && beat.span.end() > columns[c].tick)
+                    shortest = juce::jmin(shortest, static_cast<double>(juce::jmax(20, beat.span.length)));
+            // A gap longer than the notes in it is time still missing from an underfull measure.
+            columns[c].ideal = shortest < gap ? springWidth(shortest) + 0.6f * springWidth(gap - shortest) : springWidth(gap);
+            columns[c].minimum = columns[c].right + (last ? 0.7f : kColumnGap + columns[c + 1].left);
+        }
+        if (plan_.beats.empty())
+            columns[0].ideal = 9.0f;
+
+        // Names above neighbouring beats need room beside each other too.
+        reserveWidths([](const Beat& beat) { return beat.chord ? textWidth(beat.chord->name, style::kChord) : 0.0f; });
+        reserveWidths([](const Beat& beat) { return beat.text.empty() ? 0.0f : textWidth(beat.text, style::kBeatText); });
+    }
+
+    template <typename WidthOf>
+    void reserveWidths(WidthOf widthOf)
+    {
+        auto& columns = plan_.columns;
+        std::vector<float> widths(columns.size());
+        for (const auto& beat : plan_.beats)
+            widths[beat.column] = juce::jmax(widths[beat.column], widthOf(*beat.beat));
+
+        for (std::size_t c = 0; c < columns.size(); ++c)
+        {
+            if (widths[c] <= 0.0f)
+                continue;
+            auto end = c + 1;
+            auto room = columns[c].minimum;
+            while (end < columns.size() && widths[end] <= 0.0f)
+                room += columns[end++].minimum;
+            const auto missing = widths[c] + 0.8f - room;
+            if (missing > 0.0f)
+                for (auto i = c; i < end; ++i)
+                    columns[i].minimum += missing / static_cast<float>(end - c);
+        }
+    }
+
+    const ScoreTrack& track_;
+    MeasurePlan& plan_;
+    bool staff_, tab_;
+    std::vector<std::vector<std::size_t>> members_; // beats in each column
+    std::map<int, int> inForce_;                    // step -> alteration set earlier in the measure
+};
+} // namespace
+
+bool BeatPlan::hasGrace() const
+{
+    return std::any_of(beat->notes.begin(), beat->notes.end(), [](const ScoreNote& n) { return n.grace.has_value(); });
+}
+
+int MeasurePlan::beatCount(int voice) const
+{
+    return static_cast<int>(content->voices[static_cast<std::size_t>(voice)].beats.size());
+}
+
+const BeatPlan* MeasurePlan::find(int voice, int beat) const
+{
+    if (voice < 0 || voice > 1 || beat < 0 || beat >= beatCount(voice))
+        return nullptr;
+    return &beats[static_cast<std::size_t>(voiceStart[voice] + beat)];
+}
+
+MeasurePlan planMeasure(const Score& score, const ScoreTrack& track, int index, const LayoutOptions& options,
+                        bool staff, bool tab)
+{
+    MeasurePlan plan;
+    plan.header = &score.measures[static_cast<std::size_t>(index)];
+    plan.content = &track.measures[static_cast<std::size_t>(index)];
+    plan.index = index;
+    if (options.markIrregular)
+        for (const auto& voice : plan.content->voices)
+        {
+            const auto fill = measureFill(voice, *plan.header);
+            plan.irregular = plan.irregular || fill == MeasureFill::underfull || fill == MeasureFill::overfull;
+        }
+    Planner(track, plan, staff, tab).run();
+    return plan;
+}
+
+} // namespace toanjam
