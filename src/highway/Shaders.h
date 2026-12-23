@@ -55,7 +55,7 @@ float snow(vec2 p, float cells, float speed, float size, float layer)
     vec2 spot = vec2(0.3 + 0.4 * hash(cell + 5.7 + layer), 0.3 + 0.4 * hash(cell + 23.1 + layer));
     spot.x += 0.16 * sin(time * (0.5 + own) + 6.28 * own);
     float radius = size * (0.6 + 0.7 * own);
-    return step(0.35, own) * (1.0 - smoothstep(radius * 0.35, radius, length(fract(p) - spot)));
+    return step(0.78, hash(cell + 31.7 + layer)) * (1.0 - smoothstep(radius * 0.35, radius, length(fract(p) - spot)));
 }
 
 void main()
