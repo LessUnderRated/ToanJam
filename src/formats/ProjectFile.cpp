@@ -555,7 +555,8 @@ ScoreMeta readProjectMeta(const juce::String& start)
         while (end < after.length() && after[end] != '"')
             end += after[end] == '\\' ? 2 : 1;
         juce::var text;
-        auto p = ("\"" + after.substring(0, end) + "\"").getCharPointer();
+        const auto quoted = "\"" + after.substring(0, end) + "\"";
+        auto p = quoted.getCharPointer();
         return after.isNotEmpty() && juce::JSON::parseQuotedString(p, text).wasOk() ? text.toString() : juce::String();
     };
     return { valueOf("title"), valueOf("artist") };

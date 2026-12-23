@@ -17,6 +17,7 @@ namespace
 using Xml = juce::XmlElement;
 constexpr int kUnknownPitch = -1;
 constexpr int kTrillAbove = 1000; // a trill mark that names no fret
+constexpr std::size_t kMaxVoiceNames = 200; // over a whole staff; programs may number them on from bar to bar
 
 // The first child with a name whose attribute has a value.
 const Xml* findChild(const Xml& parent, const char* name, const char* attribute, const juce::String& value)
@@ -512,7 +513,11 @@ private:
         auto& staff = staffFor(childInt(element, "staff", 1), index_);
         const auto voiceName = childText(element, "voice").toStdString();
         if (std::find(staff.voiceNames.begin(), staff.voiceNames.end(), voiceName) == staff.voiceNames.end())
+        {
+            if (staff.voiceNames.size() == kMaxVoiceNames)
+                throw FormatError("The file is damaged");
             staff.voiceNames.push_back(voiceName);
+        }
         auto& voice = staff.measures[index_][voiceName];
 
         if (const auto* rest = element.getChildByName("rest"))

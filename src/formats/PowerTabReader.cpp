@@ -20,6 +20,7 @@ namespace toanjam::formats
 namespace
 {
 constexpr std::uint16_t kVersion17 = 4;
+constexpr std::size_t kMaxStaves = 32; // in one system; the program itself stops at three
 
 // Where something sits: system, then position within it.
 using Place = std::pair<int, int>;
@@ -443,7 +444,10 @@ private:
         });
         readObjects([&] { system.staves.push_back(readStaff()); });
         readObjects([&] { system.bars.push_back(readBarline()); });
+        if (system.staves.size() > kMaxStaves)
+            throw FormatError("The file is damaged");
         std::stable_sort(system.bars.begin() + 1, system.bars.end(), [](const Barline& a, const Barline& b) { return a.position < b.position; });
+        std::stable_sort(system.slashes.begin(), system.slashes.end(), [](const Slash& a, const Slash& b) { return a.index < b.index; });
 
         Barline last;
         last.position = 256;

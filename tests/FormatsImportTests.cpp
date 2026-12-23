@@ -776,6 +776,24 @@ private:
         midi.writeTo(out);
         expectRefused(out.getMemoryBlock(), "endless MIDI");
 
+        // Legal, but busy enough to trip a careless reader: one long bend in tiny steps, and a pile of notes held at once.
+        juce::MidiMessageSequence busy;
+        for (int i = 0; i < 100000; ++i)
+            busy.addEvent(juce::MidiMessage::noteOn(1, 60, 0.5f).withTimeStamp(0.0));
+        for (int i = 0; i < 100000; ++i)
+        {
+            busy.addEvent(juce::MidiMessage::pitchWheel(1, 8192 + i * 8000 / 100000).withTimeStamp(1.0 + i / 200.0));
+            busy.addEvent(juce::MidiMessage::tempoMetaEvent(500000 + i).withTimeStamp(1.0 + i / 200.0));
+        }
+        busy.addEvent(juce::MidiMessage::noteOff(1, 60).withTimeStamp(600.0));
+        busy.sort();
+        juce::MidiFile bent;
+        bent.setTicksPerQuarterNote(480);
+        bent.addTrack(busy);
+        juce::MemoryOutputStream bentOut;
+        bent.writeTo(bentOut);
+        expect(importFrom({ asBytes(bentOut.getMemoryBlock()), {} }).score.has_value());
+
         expect(juce::Time::getMillisecondCounter() - start < 15000);
     }
 

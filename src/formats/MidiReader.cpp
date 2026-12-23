@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <map>
 
 #include "formats/FretChooser.h"
@@ -72,7 +73,7 @@ public:
     int program = 0;
     double bendRange = 2.0;
     std::vector<TimedValue> wheel; // semitones
-    std::map<int, std::vector<std::pair<int, int>>> held; // pitch to start and velocity
+    std::map<int, std::deque<std::pair<int, int>>> held; // pitch to start and velocity
 
     void controller(int number, int value)
     {
@@ -92,9 +93,12 @@ public:
         const auto before = first == wheel.begin() ? 0.0 : (first - 1)->value;
         if (first == last && std::abs(before) < 0.2)
             return {};
+        // Wheels send far more steps than a curve needs.
+        constexpr std::ptrdiff_t enough = 200;
+        const auto stride = std::max<std::ptrdiff_t>(1, (last - first) / enough);
         std::vector<CurvePoint> points { { 0.0f, static_cast<float>(before) } };
-        for (auto it = first; it != last; ++it)
-            points.push_back({ static_cast<float>(it->tick - start) / static_cast<float>(end - start), static_cast<float>(it->value) });
+        for (std::ptrdiff_t i = 0; i < last - first; i += stride)
+            points.push_back({ static_cast<float>(first[i].tick - start) / static_cast<float>(end - start), static_cast<float>(first[i].value) });
         points.push_back({ 1.0f, points.back().semitones });
         return points;
     }
@@ -249,7 +253,7 @@ private:
             if (held == state.held.end() || held->second.empty())
                 return;
             const auto [start, velocity] = held->second.front();
-            held->second.erase(held->second.begin());
+            held->second.pop_front();
             if (tick <= start)
                 return;
             partFor(trackIndex, name, channel, state).notes.push_back({ start, tick, pitch, velocity, state.wheelDuring(start, tick) });
@@ -300,31 +304,28 @@ private:
                 warnings_.lost("lyrics");
         }
         for (std::size_t channel = 1; channel < channels.size(); ++channel)
-            for (auto pitch = 0; pitch < 128; ++pitch)
-                for (auto count = channels[channel].held[pitch].size(); count > 0; --count)
+            for (const auto& [pitch, starts] : channels[channel].held)
+                while (!starts.empty())
                     endNote(channels[channel], static_cast<int>(channel), pitch, lastTick);
         if (trackIndex == 0 && !hasNotes)
             score_.title = name.toStdString();
     }
 
-    double secondsAt(int tick) const
-    {
-        auto seconds = 0.0;
-        auto from = 0;
-        auto bpm = 120.0;
-        for (const auto& tempo : tempos_)
-        {
-            if (tempo.tick >= tick)
-                break;
-            seconds += (tempo.tick - from) * 60.0 / (bpm * kTicksPerQuarter);
-            from = tempo.tick;
-            bpm = tempo.value;
-        }
-        return seconds + (tick - from) * 60.0 / (bpm * kTicksPerQuarter);
-    }
-
     void layOutMeasures()
     {
+        // Follows the tempo map; ticks have to be asked for in ascending order.
+        auto secondsAt = [&, next = std::size_t { 0 }, seconds = 0.0, from = 0, bpm = 120.0](int tick) mutable
+        {
+            for (; next < tempos_.size() && tempos_[next].tick < tick; ++next)
+            {
+                seconds += (tempos_[next].tick - from) * 60.0 / (bpm * kTicksPerQuarter);
+                from = tempos_[next].tick;
+                bpm = tempos_[next].value;
+            }
+            return seconds + (tick - from) * 60.0 / (bpm * kTicksPerQuarter);
+        };
+        auto now = 0.0;
+
         auto end = 1;
         for (const auto& part : parts_)
             for (const auto& note : part.notes)
@@ -355,9 +356,10 @@ private:
 
             starts_.push_back(tick);
             const auto quarters = static_cast<double>(measure.ticks()) / kTicksPerQuarter;
-            const auto seconds = secondsAt(tick + measure.ticks()) - secondsAt(tick);
-            tempos.push_back(std::round(quarters * 6000.0 / seconds) / 100.0);
             tick += measure.ticks();
+            const auto barEnd = secondsAt(tick);
+            tempos.push_back(std::round(quarters * 6000.0 / (barEnd - now)) / 100.0);
+            now = barEnd;
             score_.measures.push_back(std::move(measure));
         }
         // The average over each measure keeps every bar line where the performance has it.

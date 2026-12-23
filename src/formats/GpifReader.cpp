@@ -58,21 +58,24 @@ void forEachProperty(const juce::XmlElement& element, Visit visit)
 // A bend or tremolo bar movement: three levels and the offsets at which each is reached.
 struct Movement
 {
+    static constexpr double kUnusedBendOffset = 12.0; // written for bends whose middle was never moved
+
+    bool isBend = false;
     bool present = false;
     double origin = 0.0, middle = 0.0, destination = 0.0;
     double originOffset = 0.0, destinationOffset = 100.0;
-    std::optional<double> middleOffset1, middleOffset2;
+    double middleOffset1 = 50.0, middleOffset2 = 50.0;
 
-    // Takes "OriginValue", "MiddleOffset1" and so on.
+    // Takes "originValue", "middleOffset1" and so on, capitalised or not.
     void set(const juce::String& field, double value)
     {
-        if (field == "OriginValue") origin = value;
-        else if (field == "MiddleValue") middle = value;
-        else if (field == "DestinationValue") destination = value;
-        else if (field == "OriginOffset") originOffset = value;
-        else if (field == "MiddleOffset1") middleOffset1 = value;
-        else if (field == "MiddleOffset2") middleOffset2 = value;
-        else if (field == "DestinationOffset") destinationOffset = value;
+        const std::array<std::pair<const char*, double*>, 7> fields { {
+            { "OriginValue", &origin }, { "MiddleValue", &middle }, { "DestinationValue", &destination },
+            { "OriginOffset", &originOffset }, { "MiddleOffset1", &middleOffset1 }, { "MiddleOffset2", &middleOffset2 },
+            { "DestinationOffset", &destinationOffset } } };
+        for (const auto& [name, target] : fields)
+            if (field.equalsIgnoreCase(name))
+                *target = value;
     }
 
     std::vector<CurvePoint> curve() const
@@ -90,11 +93,9 @@ struct Movement
         };
         add(0.0, origin);
         add(originOffset, origin);
-        // The editor writes 12 for a middle point that was never moved.
-        if (const auto offset = middleOffset1.value_or(50.0); offset != 12.0)
-            add(offset, middle);
-        if (const auto offset = middleOffset2.value_or(50.0); offset != 12.0)
-            add(offset, middle);
+        for (const auto offset : { middleOffset1, middleOffset2 })
+            if (!isBend || offset != kUnusedBendOffset)
+                add(offset, middle);
         add(destinationOffset, destination);
         add(100.0, destination);
         removeStraightPoints(points);
@@ -498,9 +499,8 @@ private:
             const auto* beatElement = find(beats_, id);
             if (beatElement == nullptr)
                 continue;
-            if (++beatCount_ > kMaxBeats)
-                throw FormatError("The file is too large");
             auto beat = readBeat(*beatElement, trackIndex);
+            countCopies(1 + (beat.text.size() + (beat.chord ? beat.chord->name.size() : 0)) / 32);
 
             const auto graceType = childText(*beatElement, "GraceNotes");
             if (graceType.isNotEmpty())
@@ -583,13 +583,8 @@ private:
         if (const auto* whammy = element.getChildByName("Whammy"))
         {
             bar.present = true;
-            for (const auto* field : { "origin", "middle", "destination" })
-                bar.set(juce::String(field).substring(0, 1).toUpperCase() + juce::String(field).substring(1) + "Value",
-                        whammy->getDoubleAttribute(juce::String(field) + "Value"));
-            for (const auto* field : { "originOffset", "middleOffset1", "middleOffset2", "destinationOffset" })
-                if (whammy->hasAttribute(field))
-                    bar.set(juce::String(field).substring(0, 1).toUpperCase() + juce::String(field).substring(1),
-                            whammy->getDoubleAttribute(field));
+            for (int i = 0; i < whammy->getNumAttributes(); ++i)
+                bar.set(whammy->getAttributeName(i), whammy->getAttributeValue(i).getDoubleValue());
         }
         if (const auto arpeggio = childText(element, "Arpeggio"); arpeggio.isNotEmpty())
             beat.stroke = arpeggio == "Up" ? Stroke::up : Stroke::down;
@@ -623,11 +618,21 @@ private:
         return beat;
     }
 
+    // Bars, beats and notes are shared by id, so a small file could unfold into any size.
+    void countCopies(std::size_t count)
+    {
+        copies_ += count;
+        if (copies_ > kMaxBeats)
+            throw FormatError("The file is too large");
+    }
+
     void readNote(const juce::XmlElement& element, std::size_t trackIndex, Beat& beat, ScoreNote note)
     {
+        countCopies(1);
         const auto& track = score_.tracks[trackIndex];
         auto string = -1, fret = -1, midi = -1, tone = -1, octave = -1, drumElement = -1, variation = 0;
         Movement bend;
+        bend.isBend = true;
         forEachProperty(element, [&](const juce::String& name, const juce::XmlElement& property)
         {
             if (name == "String") string = childInt(property, "String");
@@ -954,7 +959,7 @@ private:
     std::unordered_map<int, Duration> rhythms_;
     std::vector<Staff> staves_;
     std::vector<std::vector<int>> masterBars_; // bar ids per measure, one per staff
-    std::size_t beatCount_ = 0;
+    std::size_t copies_ = 0;
     Score score_;
 };
 } // namespace

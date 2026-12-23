@@ -59,6 +59,7 @@ void checkXmlShape(std::string_view text)
 void checkJsonShape(std::string_view text)
 {
     auto depth = 0;
+    auto values = 0;
     auto inString = false;
     for (std::size_t i = 0; i < text.size(); ++i)
     {
@@ -74,6 +75,8 @@ void checkJsonShape(std::string_view text)
         }
         else if (!inString && (c == '}' || c == ']'))
             --depth;
+        else if (!inString && c == ',' && ++values > kMaxElements)
+            throw FormatError("The file is too large");
     }
 }
 } // namespace

@@ -22,7 +22,7 @@ struct FormatError : std::runtime_error
 inline constexpr int kMaxMeasures = 20000;
 inline constexpr int kMaxTracks = 256;
 inline constexpr std::size_t kMaxTrackMeasures = 1000000;
-inline constexpr std::size_t kMaxBeats = 2000000;
+inline constexpr std::size_t kMaxBeats = 1000000;
 inline constexpr std::size_t kMaxFileBytes = 512u << 20;
 inline constexpr std::size_t kMaxTextBytes = 64u << 20;
 
