@@ -43,6 +43,12 @@ struct RsBendPoint
     float step = 0.0f;    // semitones
 };
 
+struct RsToneChange
+{
+    float timeSec = 0.0f;
+    int slot = 0; // 0-3 for the manifest's tones A-D
+};
+
 struct RsPhrase
 {
     int maxDifficulty = 0;
@@ -128,6 +134,7 @@ struct RsSng
     std::vector<RsChord> chords;
     std::vector<RsChordNotes> chordNotes;
     std::vector<RsPhraseIteration> phraseIterations;
+    std::vector<RsToneChange> toneChanges;
     std::vector<RsSection> sections;
     std::vector<RsLevel> levels;
     int capo = 0;

@@ -84,6 +84,7 @@ public:
         testHandPositions();
         testNotation();
         testNotatedTechniques();
+        testSlideOutKeepsItsFret();
         testAnyRhythmSurvives();
     }
 
@@ -611,6 +612,18 @@ private:
         const auto chords = notateSong(song).score.tracks[0].measures;
         expect(chords[0].voices[0].beats[0].chord.has_value() && !chords[0].voices[0].beats[1].chord.has_value());
         expect(!chords[1].voices[0].beats[0].chord.has_value(), "a shape without a name shows none");
+    }
+
+    void testSlideOutKeepsItsFret()
+    {
+        beginTest("a slide that leads nowhere keeps the fret it ends on");
+        auto slide = timed(1.0, 2, 7, 0.9);
+        slide.slideTo = slide.slideUnpitchTo = 14;
+        slide.techniques = Technique::slide | Technique::unpitchedSlide;
+        const auto song = makeSong({ slide, timed(2.0, 2, 3, 0.5) }, 2, 1.0, 0.5, 4, 4);
+        const auto compiled = compileScore(notateSong(song).score).song.tracks[0].notes;
+        expectEquals(static_cast<int>(compiled.size()), 2);
+        expectEquals(compiled[0].slideUnpitchTo, 14);
     }
 
     void testAnyRhythmSurvives()

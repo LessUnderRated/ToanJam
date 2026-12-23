@@ -189,6 +189,7 @@ public:
         track_.name = info.trackName;
         track_.role = info.role;
         track_.midiProgram = info.midiProgram;
+        tonePrograms_ = info.tonePrograms;
         track_.capo = sng.capo;
         fretOffset_ = capoCountsFromNut() ? sng.capo : 0;
         setTuning(info);
@@ -207,6 +208,7 @@ public:
                 addSingle(n);
         });
         finishNotes();
+        chooseInstrument();
         return std::move(track_);
     }
 
@@ -251,7 +253,7 @@ private:
         for (int i = 0; i < strings; ++i)
         {
             const auto index = static_cast<std::size_t>(i);
-            track_.tuningMidi.push_back((info.role == TrackRole::bass ? kBass : kGuitar)[i] + info.pitchShift
+            track_.tuningMidi.push_back((info.tunedAsBass ? kBass : kGuitar)[i] + info.pitchShift
                                         + (index < sng_.tuning.size() ? sng_.tuning[index] : 0));
         }
     }
@@ -404,7 +406,26 @@ private:
         notes = std::move(kept);
     }
 
+    // A part has one instrument but may switch tones: take the one most of its notes are played with.
+    void chooseInstrument()
+    {
+        std::map<int, int> uses;
+        auto change = sng_.toneChanges.begin();
+        auto program = track_.midiProgram;
+        for (const auto& note : track_.notes)
+        {
+            for (; change != sng_.toneChanges.end() && change->timeSec <= note.timeSec + kSameNoteSec; ++change)
+                if (change->slot >= 0 && change->slot < 4 && tonePrograms_[static_cast<std::size_t>(change->slot)] >= 0)
+                    program = tonePrograms_[static_cast<std::size_t>(change->slot)];
+            ++uses[program];
+        }
+        for (const auto& [candidate, count] : uses)
+            if (count > uses[track_.midiProgram])
+                track_.midiProgram = candidate;
+    }
+
     const RsSng& sng_;
+    std::array<int, 4> tonePrograms_ {};
     FullDifficulty full_;
     Track track_;
     int fretOffset_ = 0;

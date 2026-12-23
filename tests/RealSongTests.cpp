@@ -147,6 +147,29 @@ private:
             const auto difference = std::abs(static_cast<double>(a.size()) - static_cast<double>(b.size()));
             expectThat(difference <= 0.02 * static_cast<double>(a.size()) + 2.0,
                        "changes from " + std::to_string(a.size()) + " to " + std::to_string(b.size()) + " notes when edited");
+
+            // Match by string and fret near the same moment.
+            auto lost = 0, slidesLost = 0;
+            for (const auto& note : a)
+            {
+                const auto from = std::lower_bound(b.begin(), b.end(), note.timeSec - 0.06,
+                                                   [](const Note& n, double time) { return n.timeSec < time; });
+                const auto found = std::find_if(from, b.end(), [&](const Note& n)
+                {
+                    return n.timeSec > note.timeSec + 0.06 || (n.stringIndex == note.stringIndex && n.fret == note.fret);
+                });
+                if (found == b.end() || found->timeSec > note.timeSec + 0.06)
+                    ++lost;
+                else if (note.slideTo >= 0 && note.slideTo != note.fret && found->slideTo != note.slideTo)
+                {
+                    ++slidesLost;
+                    logMessage(name_ + " slide at " + juce::String(note.timeSec, 2) + " s, string " + juce::String(note.stringIndex)
+                               + ", fret " + juce::String(note.fret) + " to " + juce::String(note.slideTo) + " became " + juce::String(found->slideTo));
+                }
+            }
+            expectThat(lost == 0, "loses or moves " + std::to_string(lost) + " notes when edited");
+            // Known gap: a grace note cannot hold a slide that leads away from its main note.
+            expectThat(slidesLost <= 4, "changes the end of " + std::to_string(slidesLost) + " slides when edited");
         }
     }
 

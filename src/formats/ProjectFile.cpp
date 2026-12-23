@@ -256,7 +256,8 @@ juce::var fromNote(const ScoreNote& note)
     out.setEnum("harmonic", note.harmonic, usual.harmonic).setEnum("slide", note.slide, usual.slide);
     if (note.grace)
         out.set("grace", fromGrace(*note.grace));
-    return out.setUnless("trillFret", note.trillFret, usual.trillFret)
+    return out.setUnless("slideOutFret", note.slideOutFret, usual.slideOutFret)
+        .setUnless("trillFret", note.trillFret, usual.trillFret)
         .setUnless("trillDenominator", note.trillDenominator, usual.trillDenominator)
         .setUnless("tremoloPicking", note.tremoloPickingDenominator, usual.tremoloPickingDenominator)
         .setUnless("finger", note.leftHandFinger, usual.leftHandFinger)
@@ -443,6 +444,7 @@ ScoreNote toNote(const juce::var& value)
     note.tremoloBar = toCurve(value["tremoloBar"]);
     note.harmonic = toEnum(value["harmonic"], note.harmonic);
     note.slide = toEnum(value["slide"], note.slide);
+    note.slideOutFret = toInt(value["slideOutFret"], note.slideOutFret);
     if (value["grace"].isObject())
         note.grace = toGrace(value["grace"]);
     note.trillFret = toInt(value["trillFret"], note.trillFret);

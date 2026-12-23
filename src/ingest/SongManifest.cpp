@@ -35,9 +35,30 @@ bool hasExtension(const std::string& name, const char* extension)
     return toJuce(name).endsWithIgnoreCase(extension);
 }
 
+// Some charting tools leave a comma after the last item of a list, which JSON does not allow.
+std::string withoutTrailingCommas(const std::vector<std::uint8_t>& bytes)
+{
+    std::string result;
+    result.reserve(bytes.size());
+    auto quoted = false, escaped = false;
+    for (const auto byte : bytes)
+    {
+        const auto c = static_cast<char>(byte);
+        if (!quoted && (c == '}' || c == ']'))
+            if (const auto last = result.find_last_not_of(" \t\r\n"); last != std::string::npos && result[last] == ',')
+                result.erase(last, 1);
+        if (c == '"' && !escaped)
+            quoted = !quoted;
+        escaped = quoted && c == '\\' && !escaped;
+        result += c;
+    }
+    return result;
+}
+
 juce::var parseJson(const std::vector<std::uint8_t>& bytes)
 {
-    return juce::JSON::parse(juce::String::createStringFromData(bytes.data(), static_cast<int>(bytes.size())));
+    const auto json = withoutTrailingCommas(bytes);
+    return juce::JSON::parse(juce::String::createStringFromData(json.data(), static_cast<int>(json.size())));
 }
 
 // Manifests are { "Entries": { "<id>": { "Attributes": { ... } } } }.
@@ -69,10 +90,24 @@ const std::string* findJson(const PsarcArchive& archive, const juce::String& arr
     return nullptr;
 }
 
+// Like "$[35715]BASS" and "$[35722]DISTORTION".
+juce::String descriptorsOf(const juce::var& tone)
+{
+    return juce::JSON::toString(tone["ToneDescriptors"]);
+}
+
+bool hasOnlyBassTones(const juce::var& attributes)
+{
+    const auto* tones = attributes["Tones"].getArray();
+    return tones != nullptr && !tones->isEmpty()
+        && std::all_of(tones->begin(), tones->end(), [](const juce::var& tone) { return descriptorsOf(tone).contains("BASS"); });
+}
+
 TrackRole roleOf(const juce::var& attributes, const juce::String& arrangement)
 {
+    // Bonus bass parts are sometimes filed under a guitar path, but they still sound like one.
     const auto& paths = attributes["ArrangementProperties"];
-    if (paths["pathBass"])
+    if (paths["pathBass"] || hasOnlyBassTones(attributes))
         return TrackRole::bass;
     if (paths["pathLead"])
         return TrackRole::lead;
@@ -87,18 +122,22 @@ TrackRole roleOf(const juce::var& attributes, const juce::String& arrangement)
     return part.startsWith("lead") || part.startsWith("combo") ? TrackRole::lead : TrackRole::other;
 }
 
-// The General MIDI program closest to the sound the arrangement starts with.
-int programFor(const juce::var& attributes, TrackRole role)
+// The General MIDI program closest to a named tone, or -1 when there is no such tone.
+int programFor(const juce::var& attributes, const juce::String& toneName, TrackRole role)
 {
-    juce::String sound;
-    if (const auto* tones = attributes["Tones"].getArray())
-        for (const auto& tone : *tones)
-            if (sound.isEmpty() || tone["Name"] == attributes["Tone_Base"])
-                sound = juce::JSON::toString(tone["ToneDescriptors"]);
-
     constexpr int kFingeredBass = 33, kPickedBass = 34;
-    if (role == TrackRole::bass || sound.contains("BASS"))
+    if (role == TrackRole::bass)
         return attributes["ArrangementProperties"]["bassPick"] ? kPickedBass : kFingeredBass;
+
+    const juce::var* found = nullptr;
+    if (const auto* tones = attributes["Tones"].getArray(); tones != nullptr && toneName.isNotEmpty())
+        for (const auto& tone : *tones)
+            if (tone["Name"].toString().equalsIgnoreCase(toneName))
+                found = &tone;
+    if (found == nullptr)
+        return -1;
+
+    const auto sound = descriptorsOf(*found);
     if (sound.contains("ACOUSTIC"))
         return 25;
     if (sound.contains("DISTORTION") || sound.contains("FUZZ"))
@@ -108,10 +147,46 @@ int programFor(const juce::var& attributes, TrackRole role)
     return 27;
 }
 
+// The path a player picks in the game, which is also how charts are talked about.
+std::string nameOf(TrackRole role, const juce::var& attributes)
+{
+    switch (role)
+    {
+        case TrackRole::lead: return "Lead";
+        case TrackRole::rhythm: return "Rhythm";
+        case TrackRole::bass: return "Bass";
+        case TrackRole::other: break;
+    }
+    const auto own = text(attributes, "ArrangementName");
+    return own.empty() ? "Guitar" : own;
+}
+
+// "Drop D", "Eb standard"; empty when the manifest does not say or it has no common name.
+juce::String tuningName(const juce::var& attributes, TrackRole role)
+{
+    const auto& tuning = attributes["Tuning"];
+    if (!tuning.isObject())
+        return {};
+    const auto offset = [&](int string) -> int { return tuning[juce::Identifier("string" + juce::String(string))]; };
+    const auto strings = role == TrackRole::bass ? 4 : 6;
+    for (int string = 2; string < strings; ++string)
+        if (offset(string) != offset(1))
+            return "other tuning";
+
+    static const std::map<int, const char*> standard { { 1, "F" }, { 0, "E" }, { -1, "Eb" }, { -2, "D" }, { -3, "C#" }, { -4, "C" }, { -5, "B" } };
+    static const std::map<int, const char*> dropped { { 1, "Eb" }, { 0, "D" }, { -1, "Db" }, { -2, "C" }, { -3, "B" }, { -4, "Bb" }, { -5, "A" } };
+    if (const auto name = standard.find(offset(1)); name != standard.end() && offset(0) == offset(1))
+        return juce::String(name->second) + " standard";
+    if (const auto name = dropped.find(offset(1)); name != dropped.end() && offset(0) == offset(1) - 2)
+        return "Drop " + juce::String(name->second);
+    return "other tuning";
+}
+
 struct Candidate
 {
     ArrangementInfo info;
     int rank = 0; // main arrangement of its kind, alternate, bonus
+    juce::String tuning;
 };
 
 Candidate describeArrangement(const std::string& sngName, const juce::var& attributes)
@@ -122,26 +197,41 @@ Candidate describeArrangement(const std::string& sngName, const juce::var& attri
     Candidate candidate;
     candidate.info.sngName = sngName;
     candidate.info.role = roleOf(attributes, arrangement);
-    candidate.info.midiProgram = programFor(attributes, candidate.info.role);
+    if (const auto program = programFor(attributes, attributes["Tone_Base"].toString(), candidate.info.role); program >= 0)
+        candidate.info.midiProgram = program;
+    static constexpr const char* slots[] { "Tone_A", "Tone_B", "Tone_C", "Tone_D" };
+    for (std::size_t slot = 0; slot < 4; ++slot)
+        candidate.info.tonePrograms[slot] = programFor(attributes, attributes[slots[slot]].toString(), candidate.info.role);
     candidate.info.pitchShift = juce::roundToInt(static_cast<double>(attributes["CentOffset"]) / 100.0);
-    candidate.info.trackName = text(attributes, "ArrangementName");
-    if (candidate.info.trackName.empty())
-    {
-        const auto part = arrangement.fromLastOccurrenceOf("_", false, false);
-        candidate.info.trackName = (part.substring(0, 1).toUpperCase() + part.substring(1)).toStdString();
-    }
+    // A bass part filed under a guitar path reaches its pitch by tuning a guitar far down.
+    candidate.info.tunedAsBass = candidate.info.role == TrackRole::bass && !properties["pathLead"] && !properties["pathRhythm"];
+    candidate.info.trackName = nameOf(candidate.info.role, attributes);
+    candidate.tuning = tuningName(attributes, candidate.info.role);
 
     if (properties["bonusArr"])
-    {
         candidate.rank = 2;
-        candidate.info.trackName += " (bonus)";
-    }
     else if (properties.hasProperty("represent") && !properties["represent"])
-    {
         candidate.rank = 1;
-        candidate.info.trackName += " (alternate)";
-    }
     return candidate;
+}
+
+// Says how each extra part differs from the main one: "Lead (alternate, Drop D)".
+void nameVariants(std::vector<Candidate>& sorted)
+{
+    const Candidate* main = nullptr;
+    for (auto& candidate : sorted)
+    {
+        if (main == nullptr || main->info.role != candidate.info.role)
+            main = &candidate;
+        juce::StringArray notes;
+        if (candidate.rank > 0)
+            notes.add(candidate.rank == 2 ? "bonus" : "alternate");
+        if (candidate.tuning != main->tuning)
+            notes.add(candidate.tuning);
+        notes.removeEmptyStrings();
+        if (!notes.isEmpty())
+            candidate.info.trackName += " (" + notes.joinIntoString(", ").toStdString() + ")";
+    }
 }
 
 } // namespace
@@ -205,6 +295,7 @@ SongManifest readSongManifest(PsarcArchive& archive, const CdlcSongInfo& song)
     {
         return std::tie(a.info.role, a.rank) < std::tie(b.info.role, b.rank);
     });
+    nameVariants(candidates);
     for (auto& candidate : candidates)
         manifest.arrangements.push_back(std::move(candidate.info));
 
