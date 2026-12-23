@@ -7,6 +7,7 @@
 #include "audio/TransportEngine.h"
 #include "modules/NoteEntry.h"
 #include "modules/PanelSettings.h"
+#include "modules/VisibleTimer.h"
 #include "song/SongDocument.h"
 
 namespace toanjam
@@ -16,8 +17,7 @@ namespace toanjam
 // only while the panel can be seen; a hidden panel catches up when it is shown again.
 class ModulePanel : public juce::Component,
                     protected SongDocument::Listener,
-                    private juce::ChangeListener,
-                    private juce::Timer
+                    private juce::ChangeListener
 {
 public:
     ModulePanel(SongDocument& document, TransportEngine& transport);
@@ -55,20 +55,17 @@ protected:
     juce::SharedResourcePointer<PanelSettings> settings_;
 
 private:
-    class VisibilityWatcher;
-
     void songEdited() override { invalidate(); }
     void activeTrackChanged() override { invalidate(); }
     void cursorChanged() override { invalidate(); }
     void changeListenerCallback(juce::ChangeBroadcaster*) override { invalidate(); }
-    void timerCallback() override;
     void invalidate();
-    void showingChanged();
+    void tick();
 
-    std::unique_ptr<VisibilityWatcher> watcher_;
+    int idleHz_ = 15; // enough to notice playback starting
+    VisibleTimer timer_;
     double positionSec_ = 0.0;
     double longestNoteSec_ = 0.0;
-    int idleHz_ = 15; // enough to notice playback starting
     bool playing_ = false;
     bool stale_ = true;
 };

@@ -7,7 +7,12 @@
 #include "modules/OverviewBar.h"
 #include "modules/PianoPanel.h"
 #include "modules/TimelinePanel.h"
+#include "theory/Chords.h"
 #include "theory/Scales.h"
+#include "tools/ChordBrowser.h"
+#include "tools/ScaleBrowser.h"
+#include "tools/SpeedTrainerPanel.h"
+#include "tools/TunerComponent.h"
 
 namespace toanjam
 {
@@ -204,8 +209,71 @@ public:
             panel.setAligning(true);
             shoot(panel, "timeline-align", { { 1240, 180 }, { 860, 120 } }, 16.3, true);
 
+            setCursor(0, 0);
             OverviewBar bar(*document_, *transport_);
             shoot(bar, "overview", { { 1240, 34 }, { 860, 34 }, { 1240, 50 } }, 40.0, true);
+        }
+
+        beginTest("tuner");
+        {
+            setCursor(0, 0);
+            TunerComponent tuner(*document_);
+            shoot(tuner, "tuner-idle", { { 460, 360 } });
+            tuner.show({ 109.1, 0.98, 0.1f }, 0.1);
+            tuner.show({ 109.1, 0.98, 0.1f }, 0.1);
+            shoot(tuner, "tuner-flat", { { 460, 360 }, { 720, 520 }, { 360, 300 } });
+            tuner.show({ 110.05, 0.98, 0.1f }, 0.4);
+            for (int i = 0; i < 6; ++i)
+                tuner.show({ 110.05, 0.98, 0.1f }, 0.4);
+            shoot(tuner, "tuner-in-tune", { { 460, 360 } });
+            tuner.setPerString(false);
+            for (int i = 0; i < 4; ++i)
+                tuner.show({ 188.0, 0.98, 0.1f }, 0.1);
+            shoot(tuner, "tuner-chromatic", { { 460, 360 } });
+            setCursor(3, 0);
+            tuner.setPerString(true);
+            for (int i = 0; i < 8; ++i)
+                tuner.show({ 46.0, 0.98, 0.1f }, 0.1);
+            shoot(tuner, "tuner-eight", { { 460, 360 } });
+        }
+
+        beginTest("scale browser");
+        {
+            setCursor(0, 0);
+            ScaleBrowser browser(*document_);
+            browser.setScale(4, theory::scaleIndex("Phrygian dominant"));
+            shoot(browser, "scales-neck", { { 980, 330 }, { 860, 300 } });
+            browser.setPosition(2);
+            shoot(browser, "scales-position", { { 980, 330 } });
+            save(browser.renderPage(1600), "scales-page");
+            setCursor(3, 0);
+            browser.setScale(9, theory::scaleIndex("Minor pentatonic"));
+            save(browser.renderPage(1600), "scales-page-eight");
+        }
+
+        beginTest("chord browser");
+        {
+            setCursor(0, 0);
+            ChordBrowser browser(*document_);
+            browser.setChord(5, theory::chordIndex("maj7"));
+            shoot(browser, "chords", { { 900, 600 }, { 720, 480 } });
+            browser.setShape({ -1, 0, 2, 0, 1, 0 });
+            expectEquals(browser.chordName(), juce::String("Am7"));
+            shoot(browser, "chords-named", { { 900, 600 } });
+            setCursor(3, 0);
+            shoot(browser, "chords-eight", { { 900, 600 } });
+        }
+
+        beginTest("speed trainer");
+        {
+            setCursor(0, 0);
+            SpeedTrainerPanel trainer(*document_, *transport_);
+            shoot(trainer, "trainer-idle", { { 620, 300 }, { 560, 260 } });
+            trainer.apply(true);
+            transport_->setPlaybackRate(0.75);
+            const auto loop = transport_->getLoopRegion();
+            shoot(trainer, "trainer-running", { { 620, 300 } }, loop.startSec + 0.6 * (loop.endSec - loop.startSec), true);
+            trainer.apply(false);
         }
     }
 
@@ -242,26 +310,26 @@ private:
     }
 
     // Dark at every size, light at the first.
-    void shoot(ModulePanel& panel, const juce::String& fileName, std::initializer_list<juce::Point<int>> sizes,
+    void shoot(juce::Component& component, const juce::String& fileName, std::initializer_list<juce::Point<int>> sizes,
                double positionSec = 0.0, bool playing = false)
     {
-        panel.setLookAndFeel(&dark_);
-        for (const auto size : sizes)
+        const auto shootOne = [&](juce::Point<int> size, const juce::String& suffix)
         {
-            panel.setSize(size.x, size.y);
-            panel.update(positionSec, playing);
-            save(panel, fileName + "-" + juce::String(size.x) + "x" + juce::String(size.y));
-        }
-        panel.setLookAndFeel(&light_);
-        panel.setSize(sizes.begin()->x, sizes.begin()->y);
-        panel.update(positionSec, playing);
-        save(panel, fileName + "-light");
-        panel.setLookAndFeel(nullptr);
+            component.setSize(size.x, size.y);
+            if (auto* panel = dynamic_cast<ModulePanel*>(&component))
+                panel->update(positionSec, playing);
+            save(component.createComponentSnapshot(component.getLocalBounds()), fileName + suffix);
+        };
+        component.setLookAndFeel(&dark_);
+        for (const auto size : sizes)
+            shootOne(size, "-" + juce::String(size.x) + "x" + juce::String(size.y));
+        component.setLookAndFeel(&light_);
+        shootOne(*sizes.begin(), "-light");
+        component.setLookAndFeel(nullptr);
     }
 
-    void save(juce::Component& component, const juce::String& fileName)
+    void save(const juce::Image& image, const juce::String& fileName)
     {
-        const auto image = component.createComponentSnapshot(component.getLocalBounds());
         std::set<juce::uint32> colours;
         for (int y = 0; y < image.getHeight(); y += 3)
             for (int x = 0; x < image.getWidth(); x += 7)

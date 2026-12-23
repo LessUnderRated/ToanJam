@@ -150,7 +150,11 @@ std::optional<Fingering> fingerShape(const std::vector<int>& frets)
         const auto choice = chooseFingers(presses);
         auto effort = choice.cost + 0.4 * presses.count + 0.35 * span;
         for (const auto& press : presses.items)
-            effort += press.barre ? 0.6 : 0.0;
+        {
+            // Laying a finger flat to save just one other is rarely worth it.
+            const auto notes = press.barre ? std::count(frets.begin() + press.fromString, frets.begin() + press.toString + 1, press.fret) : 0;
+            effort += press.barre ? (notes > 2 ? 0.6 : 1.2) : 0.0;
+        }
         if (choice.cost >= 1.0e9 || (found && effort >= best.effort))
             return;
 

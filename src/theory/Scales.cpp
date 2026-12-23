@@ -144,9 +144,13 @@ std::vector<ScalePosition> scalePositions(const Scale& scale, const std::vector<
     if (openPitches.empty())
         return result;
 
-    for (int start = 0; start < 12 && start <= lastFret; ++start)
+    for (int fret = 0; fret <= 12; ++fret)
     {
-        if (!scale.intervalOf(openPitches.front() + start))
+        // The open position covers fret 1 as well, so a box from there moves up an octave.
+        const auto openBox = !result.empty() && result.front().startFret == 0;
+        const auto start = fret == 12 ? 13 : fret;
+        if ((fret == 1 && openBox) || (fret == 12 && !openBox) || start > lastFret
+            || !scale.intervalOf(openPitches.front() + start))
             continue;
 
         // Climb the scale, changing string as soon as the next note is under the hand there.

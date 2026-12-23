@@ -13,23 +13,8 @@ constexpr int kPlayingHz = 60;
 constexpr double kShortestFlash = 0.08; // staccato notes stay visible this long
 } // namespace
 
-class ModulePanel::VisibilityWatcher final : public juce::ComponentMovementWatcher
-{
-public:
-    explicit VisibilityWatcher(ModulePanel& panel) : juce::ComponentMovementWatcher(&panel), panel_(panel) {}
-
-    void componentMovedOrResized(bool, bool) override {}
-    void componentPeerChanged() override { panel_.showingChanged(); }
-    void componentVisibilityChanged() override { panel_.showingChanged(); }
-    using juce::ComponentMovementWatcher::componentMovedOrResized;
-    using juce::ComponentMovementWatcher::componentVisibilityChanged;
-
-private:
-    ModulePanel& panel_;
-};
-
 ModulePanel::ModulePanel(SongDocument& document, TransportEngine& transport)
-    : document_(document), transport_(transport), watcher_(std::make_unique<VisibilityWatcher>(*this))
+    : document_(document), transport_(transport), timer_(*this, idleHz_, [this] { tick(); })
 {
     document_.addListener(this);
     settings_->addChangeListener(this);
@@ -37,7 +22,6 @@ ModulePanel::ModulePanel(SongDocument& document, TransportEngine& transport)
 
 ModulePanel::~ModulePanel()
 {
-    stopTimer();
     settings_->removeChangeListener(this);
     document_.removeListener(this);
 }
@@ -67,26 +51,14 @@ void ModulePanel::update(double positionSec, bool playing)
 void ModulePanel::invalidate()
 {
     stale_ = true;
-    if (isTimerRunning())
+    if (timer_.isRunning())
         update(transport_.getPositionSec(), transport_.isPlaying());
 }
 
-void ModulePanel::showingChanged()
-{
-    if (!isShowing())
-        stopTimer();
-    else if (!isTimerRunning())
-    {
-        startTimerHz(idleHz_);
-        timerCallback();
-    }
-}
-
-void ModulePanel::timerCallback()
+void ModulePanel::tick()
 {
     const auto playing = transport_.isPlaying();
-    if (const auto interval = 1000 / (playing ? kPlayingHz : idleHz_); interval != getTimerInterval())
-        startTimer(interval);
+    timer_.setRate(playing ? kPlayingHz : idleHz_);
     update(transport_.getPositionSec(), playing);
 }
 

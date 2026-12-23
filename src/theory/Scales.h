@@ -42,7 +42,7 @@ struct ScalePosition
     int highestFret() const;
 };
 
-// A box starting on each scale degree along the lowest string, in fret order.
+// One box for each scale degree along the lowest string, in fret order.
 std::vector<ScalePosition> scalePositions(const Scale& scale, const std::vector<int>& openPitches, int lastFret);
 
 } // namespace toanjam::theory
