@@ -82,9 +82,9 @@ std::unique_ptr<juce::Component> MainComponent::makePreferences()
     general->addHeading("Appearance");
     general->addChoice("Theme", { "Dark", "Light" }, theme_.isDark() ? 0 : 1, [this](int index) { setDarkTheme(index == 0); });
     const auto& palette = theme_.palette();
-    general->addColour("Accent colour", theme_.accent(), Palette::kDefaultAccent, [this](auto colour) { setColour(&Theme::setAccent, "accentColour", colour); });
-    general->addColour("Yellow parts", palette.highlight, Palette::kDefaultHighlight, [this](auto colour) { setColour(&Theme::setHighlight, "highlightColour", colour); });
-    general->addColour("Orange parts", palette.mute, Palette::kDefaultMute, [this](auto colour) { setColour(&Theme::setMute, "muteColour", colour); });
+    general->addColour("Accent colour", theme_.accent(), Palette::defaultAccent(), [this](auto colour) { setColour(&Theme::setAccent, "accentColour", colour); });
+    general->addColour("Yellow parts", palette.highlight, Palette::defaultHighlight(), [this](auto colour) { setColour(&Theme::setHighlight, "highlightColour", colour); });
+    general->addColour("Orange parts", palette.mute, Palette::defaultMute(), [this](auto colour) { setColour(&Theme::setMute, "muteColour", colour); });
     general->addHeading("Instrument");
     general->addSwitch("Left-handed fretboard and piano tools", panelSettings_->values().leftHanded, [this](bool on)
     {

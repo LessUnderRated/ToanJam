@@ -128,6 +128,8 @@ MainComponent::MainComponent(AppSettings& settings)
 
     sheet_.setMode(static_cast<SheetMode>(juce::jlimit(0, 2, settings_.values().getIntValue("sheetMode", 0))));
     sheet_.onModeChanged = [this] { settings_.values().setValue("sheetMode", static_cast<int>(sheet_.mode())); };
+    measureView_.setZoom(static_cast<float>(settings_.values().getDoubleValue("measureZoom", 1.0)));
+    measureView_.setContinuous(settings_.values().getBoolValue("measureContinuous", false));
     files_.onBusyChanged = [this] { updateTitle(); };
     files_.onOpened = [this] { showLibrary(false); };
 
@@ -169,6 +171,8 @@ MainComponent::~MainComponent()
     values.setValue("dockHeight", dock_.openHeight());
     values.setValue("dockPageName", dock_.pageName(dock_.currentPage()));
     values.setValue("dockOpen", dock_.isOpen());
+    values.setValue("measureZoom", measureView_.zoom());
+    values.setValue("measureContinuous", measureView_.isContinuous());
     values.setValue("viewMode", static_cast<int>(viewMode_));
     values.setValue("masterGain", transport_.getChannel(ChannelId::master).gain);
     values.setValue("inputChannel", transport_.getInputChannel());

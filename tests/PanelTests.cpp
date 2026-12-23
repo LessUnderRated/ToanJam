@@ -54,6 +54,11 @@ public:
         component_.mouseDrag(event(at));
         last_ = at;
     }
+    juce::MouseEvent at(juce::Point<float> position, juce::ModifierKeys mods)
+    {
+        mods_ = mods;
+        return event(position);
+    }
     void release() { component_.mouseUp(event(dragged_ ? last_ : down_)); }
     void click(juce::Point<float> at, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
     {
@@ -510,6 +515,43 @@ private:
         expect(matrix.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
         matrix.update(resting, false);
         expect(heard().empty());
+
+        beginTest("matrix: side by side, any bar can be edited and the view stays put");
+        matrix.setContinuous(true);
+        matrix.update(resting, false);
+        const auto seen = matrix.visibleMusic();
+        expect(seen.from.measureIndex == 0 && seen.to.measureIndex >= 1);
+        const auto second = matrix.pointFor(3840 + 960 + 100, 64); // from bar 1 on into bar 2
+        hand.click(second);
+        matrix.update(resting, false);
+        expectEquals(document.cursor().measure, 1);
+        expect(matrix.visibleMusic().from.measureIndex == seen.from.measureIndex && matrix.visibleMusic().from.tick == seen.from.tick);
+        const auto written = readVoice(document.score()->tracks[0].measures[1].voices[0]);
+        expect(written.size() == 1 && written[0].startTick == 960);
+        hand.doubleClick(matrix.pointFor(960 + 100, 64));
+        matrix.update(resting, false);
+        expect(readVoice(document.score()->tracks[0].measures[1].voices[0]).empty());
+
+        beginTest("matrix: zooming keeps what is under the mouse, and playing brings the music along");
+        const auto spot = matrix.pointFor(1920, 64);
+        juce::MouseWheelDetails notch;
+        notch.deltaY = 0.8f;
+        const auto before = matrix.zoom();
+        matrix.mouseWheelMove(hand.at(spot, juce::ModifierKeys::commandModifier), notch);
+        expectGreaterThan(matrix.zoom(), before);
+        expectWithinAbsoluteError(matrix.pointFor(1920, 64).x, spot.x, 1.0f);
+        expectWithinAbsoluteError(matrix.pointFor(1920, 64).y, spot.y, 1.0f);
+        const auto last = static_cast<int>(document.timeline().size()) - 1;
+        for (int frame = 0; frame < 3; ++frame)
+            matrix.update(document.timeline()[static_cast<std::size_t>(last)].startSec + 0.2 + frame * 0.01, true);
+        expect(matrix.visibleMusic().to.measureIndex == last);
+        matrix.setZoom(1.0f);
+        matrix.setContinuous(false);
+        matrix.update(resting = 0.0, false);
+        auto home = document.cursor();
+        home.measure = home.beat = 0;
+        document.setCursor(home);
+        matrix.update(resting, false);
 
         beginTest("matrix: any mix of gestures leaves a full, valid measure");
         auto random = getRandom();

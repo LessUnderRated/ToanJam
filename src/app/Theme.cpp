@@ -11,9 +11,6 @@ bool hasFlag(const juce::Component& c, const juce::Identifier& name)
 }
 } // namespace
 
-const juce::Colour Palette::kDefaultAccent { 0xff1fcfa8 };
-const juce::Colour Palette::kDefaultHighlight { 0xfffdd31b };
-const juce::Colour Palette::kDefaultMute { 0xffe5873d };
 
 namespace
 {
@@ -50,7 +47,7 @@ juce::Colour Palette::inkOn(juce::Colour surface)
 juce::Colour Palette::ofTrack(juce::uint32 argb) const
 {
     const auto colour = juce::Colour(argb).withAlpha(1.0f);
-    return colour == kDefaultHighlight ? highlight : colour;
+    return colour == defaultHighlight() ? highlight : colour;
 }
 
 Palette Palette::dark()

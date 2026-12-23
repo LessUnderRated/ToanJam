@@ -177,6 +177,12 @@ public:
             settings->set({});
             setCursor(5, 0);
             shoot(panel, "matrix-drums", { { 1240, 180 }, { 860, 120 } });
+            panel.setContinuous(true);
+            setCursor(0, 17);
+            shoot(panel, "matrix-continuous", { { 1280, 560 }, { 860, 300 } });
+            shoot(panel, "matrix-gliding", { { 1280, 560 } }, document_->timeline()[18].startSec + 0.9, true);
+            panel.setZoom(0.45f);
+            shoot(panel, "matrix-far", { { 1280, 560 } }, document_->timeline()[18].startSec + 0.9, true);
         }
 
         beginTest("mixer");

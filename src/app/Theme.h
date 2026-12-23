@@ -17,12 +17,12 @@ struct Palette
     juce::Colour accent;
     juce::Colour onAccent;
     juce::Colour record;
-    juce::Colour highlight = kDefaultHighlight; // what was played, soloed channels
-    juce::Colour mute = kDefaultMute;           // muted channels, MIDI
+    juce::Colour highlight = defaultHighlight(); // what was played, soloed channels
+    juce::Colour mute = defaultMute();           // muted channels, MIDI
 
-    static const juce::Colour kDefaultAccent;    // turquoise green
-    static const juce::Colour kDefaultHighlight; // yellow, also the colour of a track that has none of its own
-    static const juce::Colour kDefaultMute;      // orange
+    static juce::Colour defaultAccent() { return juce::Colour(0xff1fcfa8); } // turquoise green
+    static juce::Colour defaultHighlight() { return juce::Colour(0xfffdd31b); } // yellow, also the colour of a track that has none of its own
+    static juce::Colour defaultMute() { return juce::Colour(0xffe5873d); } // orange
 
     static juce::Colour inkOn(juce::Colour surface); // for writing
     juce::Colour ofTrack(juce::uint32 argb) const;
@@ -104,9 +104,9 @@ private:
     void applyColours();
 
     bool dark_ = true;
-    juce::Colour accent_ = Palette::kDefaultAccent;
-    juce::Colour highlight_ = Palette::kDefaultHighlight;
-    juce::Colour mute_ = Palette::kDefaultMute;
+    juce::Colour accent_ = Palette::defaultAccent();
+    juce::Colour highlight_ = Palette::defaultHighlight();
+    juce::Colour mute_ = Palette::defaultMute();
     Palette palette_;
 };
 
