@@ -37,6 +37,9 @@ public:
 
     bool isBusy() const { return busy_; }
     std::function<void()> onBusyChanged;
+    // What else belongs in a project: added when it is saved, handed back when it is opened.
+    std::function<void(juce::DynamicObject&)> onSaving;
+    std::function<void(const juce::var&)> onRestoring;
     std::function<void()> onOpened; // a song was opened and is ready to play
 
 private:

@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 
 #include "formats/ScoreFormats.h"
+#include "fx/FxPanel.h"
 #include "highway/HighwaySettingsPanel.h"
 #include "ingest/CdlcLoader.h"
 #include "modules/FretboardPanel.h"
@@ -37,6 +38,7 @@ void readLibraryMeta(const juce::File& file, LibraryEntry& entry)
 MainComponent::MainComponent(AppSettings& settings)
     : settings_(settings)
     , theme_(settings.values().getBoolValue("darkTheme", true))
+    , effects_(settings.dataFolder().getChildFile("Presets"))
     , plugins_(settings.values().getFile().withFileExtension("plugins"))
     , files_(document_, transport_, settings, *this)
     , recording_(transport_, settings)
@@ -81,9 +83,22 @@ MainComponent::MainComponent(AppSettings& settings)
     dock_.addPage("Piano", std::make_unique<PianoPanel>(document_, transport_));
     dock_.addPage("Measure", std::make_unique<MatrixPanel>(document_, transport_));
     dock_.addPage("Timeline", std::make_unique<TimelinePanel>(document_, transport_));
+    effects_.restoreState(settings_.values().getValue("effects"));
+    dock_.addPage("Effects", std::make_unique<FxPanel>(effects_, presetSwitcher_, document_, transport_));
+    transport_.setInsert(ChannelId::playAlong, effects_.chain());
+    presetSwitcher_.onMapEdited = [this]
+    {
+        document_.markUnsaved();
+        header_.refreshSong();
+        updateTitle();
+    };
+    files_.onSaving = [this](juce::DynamicObject& project) { project.setProperty("effectPresets", presetSwitcher_.map().toVar()); };
+    files_.onRestoring = [this](const juce::var& project) { presetSwitcher_.setMap(PresetMap::fromVar(project["effectPresets"])); };
+
     auto pluginPanel = std::make_unique<PluginHostPanel>(plugins_.host(), commands_.getKeyMappings());
     pluginPanel->setManagePluginsAction([this] { showPluginPreferences(); });
     dock_.addPage("Plugin host", std::move(pluginPanel));
+    plugins_.host().chain()->setPlayHead(&playHead_);
     transport_.setInsert(ChannelId::pluginHost, plugins_.host().chain());
     dock_.showPage(settings_.values().getIntValue("dockPage", 0));
     dock_.setOpen(settings_.values().getBoolValue("dockOpen", true));
@@ -144,6 +159,7 @@ MainComponent::~MainComponent()
     tools_.clear();
 
     auto& values = settings_.values();
+    values.setValue("effects", effects_.saveState());
     values.setValue("dockHeight", dock_.openHeight());
     values.setValue("dockPage", dock_.currentPage());
     values.setValue("dockOpen", dock_.isOpen());
@@ -195,6 +211,8 @@ void MainComponent::songReplaced()
     transport_.clearLoop();
     transport_.resetTrackChannels(); // the mixer of the last song means nothing to this one
     transport_.setSong(document_.song());
+    presetSwitcher_.setMap({}); // a project brings its own
+    presetSwitcher_.setSong(document_.song(), document_.timeline());
     loadBackingTrack();
     highway_.setSong(document_.song());
     highway_.setActiveTrackIndex(document_.activeTrackIndex());
@@ -207,6 +225,7 @@ void MainComponent::songReplaced()
 void MainComponent::songEdited()
 {
     transport_.setSong(document_.song());
+    presetSwitcher_.setSong(document_.song(), document_.timeline());
     loadBackingTrack();
     highway_.setSong(document_.song());
     header_.refreshSong();
@@ -242,6 +261,9 @@ void MainComponent::updateTitle()
 void MainComponent::timerCallback()
 {
     transport_.advanceFrame();
+    presetSwitcher_.update(transport_);
+    const auto position = transport_.getPositionSec();
+    playHead_.set(position, document_.song()->bpmAt(position) * transport_.getPlaybackRate(), transport_.isPlaying());
     header_.update();
     transportBar_.update();
 

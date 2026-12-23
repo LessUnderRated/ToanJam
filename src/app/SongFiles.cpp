@@ -272,6 +272,8 @@ void SongFiles::openTabFile(const juce::File& file)
             }
             weak->document_.openScore(std::move(*result->score), file);
             applyPracticeState(weak->transport_, result->extras, weak->document_.score()->tracks.size());
+            if (weak->onRestoring)
+                weak->onRestoring(result->extras);
             weak->finishOpening(file);
 
             auto& warnings = result->warnings;
@@ -328,7 +330,10 @@ bool SongFiles::writeProject(const juce::File& file)
         score.backingAudioPath = copy.getFullPathName().toStdString();
     }
 
-    const auto result = exportScore(score, file, practiceStateToVar(transport_, score.tracks.size()));
+    const auto extras = practiceStateToVar(transport_, score.tracks.size());
+    if (onSaving)
+        onSaving(*extras.getDynamicObject());
+    const auto result = exportScore(score, file, extras);
     if (result.failed())
     {
         showMessage(juce::MessageBoxIconType::WarningIcon, "Could not save the song", result.getErrorMessage());

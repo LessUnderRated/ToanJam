@@ -67,6 +67,7 @@ public:
 
     juce::File file() const { return file_; }
     void markSaved(const juce::File& file);
+    void markUnsaved() { savedRevision_ = 0; } // something outside the score changed that belongs to the project
     bool isModified() const { return state_.revision != savedRevision_; }
 
 private:

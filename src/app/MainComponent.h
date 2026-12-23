@@ -11,9 +11,12 @@
 #include "app/PluginSession.h"
 #include "app/RecordingSession.h"
 #include "app/SongFiles.h"
+#include "app/SongPlayHead.h"
 #include "app/Theme.h"
 #include "app/TransportBar.h"
 #include "editor/EditorComponent.h"
+#include "fx/FxSession.h"
+#include "fx/PresetMap.h"
 #include "highway/HighwayComponent.h"
 #include "library/LibraryComponent.h"
 #include "modules/OverviewBar.h"
@@ -96,6 +99,9 @@ private:
     AppSettings& settings_;
     Theme theme_;
     SongDocument document_;
+    FxSession effects_;
+    PresetSwitcher presetSwitcher_ { effects_ };
+    SongPlayHead playHead_;
     PluginSession plugins_; // outlives the engine that runs its chain
     TransportEngine transport_;
     juce::ApplicationCommandManager commands_;
