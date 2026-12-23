@@ -48,8 +48,11 @@ Score readZip(const ImportSource& source, Warnings& warnings)
 {
     const ZipArchive zip(std::make_unique<juce::MemoryInputStream>(source.bytes.data(), source.bytes.size(), false));
     if (zip.contains(kGpifPath))
-        return readGpif(readTextIn(zip, kGpifPath), source,
-                        [&](const juce::String& path) { return zip.read(path, kMaxFileBytes); }, warnings);
+    {
+        // Recordings hardly compress, so one that claims to be far larger than the file is not real.
+        const auto loadAsset = [&](const juce::String& path) { return zip.read(path, source.bytes.size() * 4 + kStartBytes); };
+        return readGpif(readTextIn(zip, kGpifPath), source, loadAsset, warnings);
+    }
     if (zip.contains(kTuxGuitarPath))
         return readTuxGuitarXml(readTextIn(zip, kTuxGuitarPath), warnings);
     if (const auto path = musicXmlPathIn(zip); path.isNotEmpty())

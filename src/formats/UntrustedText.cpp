@@ -123,9 +123,9 @@ juce::String firstElementText(const juce::String& fragment, const juce::String& 
                                                  std::min(content.find("]]>"), content.size()) - start - cdata.size())))
                 .trim();
         const auto plain = content.substr(0, content.find('<'));
-        return juce::String::fromUTF8(plain.data(), static_cast<int>(plain.size()))
-            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
-            .replace("&#39;", "'").replace("&amp;", "&").trim();
+        const auto escaped = juce::String::fromUTF8(plain.data(), static_cast<int>(plain.size()));
+        const auto element = juce::parseXML("<text>" + escaped + "</text>");
+        return (element != nullptr ? element->getAllSubText() : escaped).trim();
     }
     return {};
 }

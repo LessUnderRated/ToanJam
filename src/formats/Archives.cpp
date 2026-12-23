@@ -4,7 +4,6 @@
 #include "formats/Archives.h"
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <vector>
 
@@ -155,18 +154,11 @@ std::optional<juce::MemoryBlock> ZipArchive::read(const juce::String& path, std:
 
 juce::MemoryBlock ZipArchive::readStart(const juce::String& path, std::size_t maxBytes) const
 {
-    juce::MemoryBlock content;
+    juce::MemoryOutputStream content;
     const std::unique_ptr<juce::InputStream> stream(zip_.createStreamForEntry(zip_.getIndexOfFileName(path)));
-    std::array<char, 32768> buffer;
-    while (stream != nullptr && content.getSize() < maxBytes)
-    {
-        const auto wanted = std::min(buffer.size(), maxBytes - content.getSize());
-        const auto count = stream->read(buffer.data(), static_cast<int>(wanted));
-        if (count <= 0)
-            break;
-        content.append(buffer.data(), static_cast<std::size_t>(count));
-    }
-    return content;
+    if (stream != nullptr)
+        content.writeFromInputStream(*stream, static_cast<juce::int64>(maxBytes));
+    return content.getMemoryBlock();
 }
 
 juce::String ZipArchive::findBySuffix(const juce::String& suffix) const

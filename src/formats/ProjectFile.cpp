@@ -104,9 +104,13 @@ private:
         }
         else if (value.isDouble())
         {
-            const auto number = static_cast<double>(value);
+            const auto number = std::isfinite(static_cast<double>(value)) ? static_cast<double>(value) : 0.0;
             std::array<char, 32> buffer;
-            const auto end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::isfinite(number) ? number : 0.0).ptr;
+            auto* const last = buffer.data() + buffer.size();
+            auto* end = std::to_chars(buffer.data(), last, number).ptr;
+            // JUCE's parser counts the zeros after the point as digits and loses real ones.
+            if (std::abs(number) < 0.1 && end - buffer.data() > 16)
+                end = std::to_chars(buffer.data(), last, number, std::chars_format::scientific).ptr;
             text_.write(buffer.data(), static_cast<std::size_t>(end - buffer.data()));
         }
         else if (value.isString())

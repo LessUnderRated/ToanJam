@@ -881,7 +881,7 @@ private:
         {
             double scoreSec = 0.0;
             double audioSec = 0.0;
-            int measureIndex = 0;
+            std::ptrdiff_t played = 0; // index into the playing order
             int tick = 0;
             double audioPerScoreSec = 1.0; // from here to the next pin
         };
@@ -912,7 +912,7 @@ private:
             Pin pin;
             pin.scoreSec = starts[static_cast<std::size_t>(played - order.begin())] + place * secondsIn(measureIndex);
             pin.audioSec = (childText(*value, "FrameOffset").getDoubleValue() - framePadding) / kAudioFrameRate;
-            pin.measureIndex = measureIndex;
+            pin.played = played - order.begin();
             pin.tick = juce::roundToInt(place * score_.measures[static_cast<std::size_t>(measureIndex)].ticks());
             pin.audioPerScoreSec = tempo > 0.0 ? score_.tempoAt(measureIndex) / tempo : 1.0;
             pins.push_back(pin);
@@ -924,20 +924,25 @@ private:
         // The recording keeps the speed of the last pin to the end, which one more pin expresses.
         const auto& last = pins.back();
         if (const auto rest = starts.back() - last.scoreSec; rest > 0.0)
-            pins.push_back({ starts.back(), last.audioSec + rest * last.audioPerScoreSec, order.back(), 0, 1.0 });
+            pins.push_back({ starts.back(), last.audioSec + rest * last.audioPerScoreSec, static_cast<std::ptrdiff_t>(order.size()) - 1, 0, 1.0 });
 
+        const auto measureOf = [&](std::ptrdiff_t played) { return order[static_cast<std::size_t>(played)]; };
         for (std::size_t i = 0; i < pins.size(); ++i)
         {
-            // Passes of the same measure that were skipped over need a point too, or this one would go to them.
-            for (std::size_t p = 0; i > 0 && p < order.size(); ++p)
-            {
-                const auto& from = pins[i - 1];
-                if (order[p] != pins[i].measureIndex || starts[p] <= from.scoreSec || starts[p] + secondsIn(order[p]) > pins[i].scoreSec)
-                    continue;
-                const auto share = (starts[p] - from.scoreSec) / (pins[i].scoreSec - from.scoreSec);
-                score_.syncPoints.push_back({ order[p], from.audioSec + share * (pins[i].audioSec - from.audioSec), 0 });
-            }
-            score_.syncPoints.push_back({ pins[i].measureIndex, pins[i].audioSec, pins[i].tick });
+            const auto& pin = pins[i];
+            const auto& from = pins[i == 0 ? 0 : i - 1];
+            // An earlier pass without a pin would claim this one, so give every pass up to here a point on the way.
+            const auto end = order.begin() + pin.played;
+            if (std::find(order.begin() + from.played, end, measureOf(pin.played)) != end)
+                for (auto p = from.played; p <= pin.played; ++p)
+                {
+                    const auto start = starts[static_cast<std::size_t>(p)];
+                    if (measureOf(p) != measureOf(pin.played) || start <= from.scoreSec || start >= pin.scoreSec)
+                        continue;
+                    const auto share = (start - from.scoreSec) / (pin.scoreSec - from.scoreSec);
+                    score_.syncPoints.push_back({ measureOf(p), from.audioSec + share * (pin.audioSec - from.audioSec), 0 });
+                }
+            score_.syncPoints.push_back({ measureOf(pin.played), pin.audioSec, pin.tick });
         }
     }
 
