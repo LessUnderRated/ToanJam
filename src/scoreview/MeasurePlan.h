@@ -8,6 +8,8 @@
 namespace toanjam
 {
 
+constexpr float kBendStagger = 1.3f; // between the arrows of strings bent by different amounts
+
 struct HeadPlan
 {
     int note = 0;      // index into Beat::notes
@@ -38,7 +40,8 @@ struct BeatPlan
     int voice = 0;
     int index = 0;
     BeatSpan span;
-    std::vector<HeadPlan> heads;    // low to high
+    int lean = 0;                   // towards sharps or flats, see chordLean()
+    std::vector<HeadPlan> heads;   // low to high
     std::vector<FretLabel> frets;   // one per Beat::notes entry
     float headWidth = 1.18f;
     float dx = 0.0f;                // whole beat moved clear of the other voice

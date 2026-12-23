@@ -59,8 +59,8 @@ public:
     {
         // From the staff outwards.
         measureNumbers();
-        letters();
         bends();
+        letters();
         strokes();
         wavyLines();
         heldTechniques();
@@ -98,10 +98,17 @@ private:
 
     // Puts the entries on one baseline as close to the staff as the busiest spot allows. On an
     // endless line each measure settles on its own, or one high note would lift the whole song.
-    void placeAbove(StaffCanvas& canvas, std::vector<RowEntry>& entries, float gap)
+    // Marks that belong to a single note stay close to it instead of lining up.
+    void placeAbove(StaffCanvas& canvas, std::vector<RowEntry>& entries, float gap, bool lineUp = true)
     {
         const auto endless = plan_.options.width <= 0.0f;
         const auto clear = [&](const RowEntry& e) { return canvas.above.reach(e.left - 0.2f, e.left + e.width + 0.2f) - gap; };
+        if (!lineUp)
+        {
+            for (const auto& entry : entries)
+                entry.draw(clear(entry));
+            return;
+        }
         for (std::size_t i = 0; i < entries.size();)
         {
             auto end = i;
@@ -172,7 +179,7 @@ private:
                 add(measure.index, marks.joinIntoString(" "), centre(measure, beat));
         });
         std::stable_sort(entries.begin(), entries.end(), [](const RowEntry& a, const RowEntry& b) { return a.left < b.left; });
-        placeAbove(host_, entries, 0.4f);
+        placeAbove(host_, entries, 0.4f, false);
     }
 
     void bends()
@@ -195,15 +202,20 @@ private:
                       { return beat.beat->notes[a].stringIndex > beat.beat->notes[b].stringIndex; });
 
             const auto right = juce::jmax(left + 1.0f, plan_.endX(measure, beat) - 0.5f);
-            const auto peak = juce::jmin(-1.3f, host_.above.reach(left, right) - 0.5f);
             const auto ink = plan_.inkFor(measure, beat.voice, Ink::annotation);
+            auto peak = juce::jmin(-1.3f, host_.above.reach(left, right) - 0.5f);
             const std::vector<CurvePoint>* labelled = nullptr;
             for (const auto n : bent)
             {
                 const auto& note = beat.beat->notes[n];
-                BendDrawing drawing { left, right, noteY(beat, n), peak, true, note.tied };
-                drawing.labels = labelled == nullptr || !sameCurve(*labelled, note.bend);
-                drawBend(note.bend, drawing, ink, host_);
+                const auto differs = labelled == nullptr || !sameCurve(*labelled, note.bend);
+                if (labelled != nullptr && differs)
+                {
+                    // A string bent by another amount gets its own arrow, beside and above the first.
+                    left += kBendStagger;
+                    peak = host_.above.reach(left, juce::jmax(right, left + 1.0f)) - 0.5f;
+                }
+                drawBend(note.bend, { left, juce::jmax(right, left + 1.0f), noteY(beat, n), peak, differs, note.tied }, ink, host_);
                 labelled = &note.bend;
             }
         });
@@ -462,7 +474,6 @@ private:
         {
             const auto& measure = plan_.measures[static_cast<std::size_t>(m)];
             const auto& header = *measure.header;
-            const auto left = m == span_.first ? 0.1f : measure.x;
             const auto label = plan_.options.numbersAndLabels ? juce::String::fromUTF8(header.label.c_str()) : juce::String();
 
             juce::String tempo;
@@ -484,6 +495,8 @@ private:
             if (width <= 0.0f)
                 continue;
 
+            // A narrow last measure cannot hold a long heading, so that one starts further left.
+            const auto left = juce::jmax(0.1f, juce::jmin(m == span_.first ? 0.1f : measure.x, span_.right - width));
             const auto feel = header.tripletFeel;
             entries.push_back({ m, left, width, [=, this](float y)
             {
@@ -592,10 +605,10 @@ private:
                                              glyphs::dynamicMF, glyphs::dynamicForte, glyphs::dynamicFF, glyphs::dynamicFFF };
                 const auto code = codes[level];
                 constexpr auto scale = 0.8f;
-                const auto width = musicGlyph(code).bounds.getWidth() * scale;
-                const auto left = centre(measure, beat) - width * 0.5f;
-                entries.push_back({ m, left, width, [this, code, left](float y)
-                                    { top_.glyph(code, left, y, Ink::annotation, Role::dynamics, scale); } });
+                const auto shape = musicGlyph(code).bounds * scale; // starts left of its origin
+                const auto left = centre(measure, beat) - shape.getWidth() * 0.5f;
+                entries.push_back({ m, left, shape.getWidth(), [this, code, left, shape](float y)
+                                    { top_.glyph(code, left - shape.getX(), y, Ink::annotation, Role::dynamics, scale); } });
             }
         }
 

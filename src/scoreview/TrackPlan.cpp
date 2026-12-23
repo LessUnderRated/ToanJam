@@ -84,77 +84,69 @@ void TrackPlan::joinNotes(int voice)
     };
     const auto adjacent = [&](std::size_t a, std::size_t b) { return places[b].measure - places[a].measure <= 1; };
 
-    SlurRun run;
-    std::size_t runEnd = 0;
-    auto running = false;
-    const auto extendRun = [&](std::size_t from, int fromNote, std::size_t to, int toNote)
+    std::optional<SlurRun> run; // the curve still being drawn; it always ends at the beat before `i`
+    const auto finishRun = [&]
     {
-        if (running && runEnd != from && runEnd != to)
-        {
-            slurs.push_back(run);
-            running = false;
-        }
-        if (!running)
-        {
-            run.from = anchor(from, fromNote);
-            running = true;
-        }
-        // Chords slur once, between the highest strings involved.
-        const auto start = anchor(from, fromNote);
-        if (run.from.measure == start.measure && run.from.beat == start.beat
-            && note(start).stringIndex > note(run.from).stringIndex)
-            run.from = start;
-        if (runEnd != to || places[to].content->notes[static_cast<std::size_t>(toNote)].stringIndex
-                                > note(run.to).stringIndex)
-            run.to = anchor(to, toNote);
-        runEnd = to;
+        if (run)
+            slurs.push_back(*run);
+        run.reset();
     };
 
+    const Beat silence;
     for (std::size_t i = 0; i < places.size(); ++i)
     {
+        const auto joined = i > 0 && adjacent(i - 1, i);
+        const auto& before = joined ? *places[i - 1].content : silence;
         const auto& beat = *places[i].content;
+
         juce::String letter;
         NoteAnchor letterFrom, letterTo;
+        std::vector<SlurRun> steps; // slurred pairs from the beat before to this one, low to high
         for (std::size_t n = 0; n < beat.notes.size(); ++n)
         {
             const auto& current = beat.notes[n];
-            const auto to = static_cast<int>(n);
-            if (current.tied && i > 0 && adjacent(i - 1, i))
-                if (const auto from = noteOn(*places[i - 1].content, current.stringIndex); from >= 0)
-                    links.push_back({ NoteLink::Kind::tie, anchor(i - 1, from), anchor(i, to) });
+            const auto to = anchor(i, static_cast<int>(n));
+            const auto source = noteOn(before, current.stringIndex);
+            if (current.tied && source >= 0)
+                links.push_back({ NoteLink::Kind::tie, anchor(i - 1, source), to });
+            const auto slide = source >= 0 ? before.notes[static_cast<std::size_t>(source)].slide : SlideType::none;
+            if (slide == SlideType::shift || slide == SlideType::legato)
+                links.push_back({ NoteLink::Kind::slide, anchor(i - 1, source), to });
 
             const auto hammered = hasTechnique(current.techniques, Technique::hammerOn);
-            if (hammered || hasTechnique(current.techniques, Technique::pullOff))
+            const auto legato = hammered || hasTechnique(current.techniques, Technique::pullOff);
+            if (legato)
             {
                 letter = hammered ? "H" : "P";
-                letterFrom = letterTo = anchor(i, to);
-                if (i > 0 && adjacent(i - 1, i))
-                    if (const auto from = noteOn(*places[i - 1].content, current.stringIndex); from >= 0)
-                    {
-                        extendRun(i - 1, from, i, to);
-                        letterFrom = anchor(i - 1, from);
-                    }
+                letterTo = to;
+                letterFrom = source >= 0 ? anchor(i - 1, source) : to;
             }
+            if (source >= 0 && (legato || slide == SlideType::legato
+                                || hasTechnique(before.notes[static_cast<std::size_t>(source)].techniques, Technique::legato)))
+                steps.push_back({ anchor(i - 1, source), to });
         }
         if (letter.isNotEmpty())
             letters.push_back({ letterFrom, letterTo, letter });
 
-        if (i + 1 >= places.size() || !adjacent(i, i + 1) || places[i + 1].content->isRest())
-            continue;
-        const auto& next = *places[i + 1].content;
-        for (std::size_t n = 0; n < beat.notes.size(); ++n)
+        // A legato note whose string falls silent leads to the top note of what follows.
+        if (steps.empty() && !beat.notes.empty())
+            for (std::size_t n = 0; n < before.notes.size(); ++n)
+                if (hasTechnique(before.notes[n].techniques, Technique::legato))
+                    steps = { { anchor(i - 1, static_cast<int>(n)), anchor(i, static_cast<int>(beat.notes.size()) - 1) } };
+
+        // Carry on along the string the curve is on; chords slur once, on their highest string.
+        const auto next = std::find_if(steps.begin(), steps.end(), [&](const SlurRun& step)
+                                       { return run && note(step.from).stringIndex == note(run->to).stringIndex; });
+        if (next != steps.end())
         {
-            const auto& current = beat.notes[n];
-            const auto same = noteOn(next, current.stringIndex);
-            const auto slides = current.slide == SlideType::shift || current.slide == SlideType::legato;
-            if (slides && same >= 0)
-                links.push_back({ NoteLink::Kind::slide, anchor(i, static_cast<int>(n)), anchor(i + 1, same) });
-            if (hasTechnique(current.techniques, Technique::legato) || (current.slide == SlideType::legato && same >= 0))
-                extendRun(i, static_cast<int>(n), i + 1, juce::jmax(0, same));
+            run->to = next->to;
+            continue;
         }
+        finishRun();
+        if (!steps.empty())
+            run = steps.back();
     }
-    if (running)
-        slurs.push_back(run);
+    finishRun();
 }
 
 } // namespace toanjam

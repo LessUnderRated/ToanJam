@@ -1,6 +1,7 @@
 #include "scoreview/Pitch.h"
 
 #include <array>
+#include <numeric>
 
 namespace toanjam
 {
@@ -14,15 +15,53 @@ int writtenPitch(const ScoreTrack& track, const ScoreNote& note)
     return open + track.capo + note.fret + 12;
 }
 
-SpelledPitch spellPitch(int midi, int keySignature)
+namespace
 {
-    // Places on the circle of fifths, C = 0. Twelve neighbours cover every pitch class; the
-    // window runs from the flat third of the key to its sharp fifth, the usual chromatic choices.
+// Places on the circle of fifths, C = 0. Twelve neighbours cover every pitch class; without
+// a lean they run from the flat third of the key to its sharp fifth, the usual chromatic choices.
+int placeInFifths(int midi, int keySignature, int lean)
+{
     const auto pitchClass = ((midi % 12) + 12) % 12;
-    auto fifths = keySignature - 3;
+    auto fifths = keySignature - 3 + lean;
     while (((fifths * 7) % 12 + 12) % 12 != pitchClass)
         ++fifths;
+    return fifths;
+}
+} // namespace
 
+int chordLean(const std::vector<int>& midi, int keySignature)
+{
+    // Chords in thirds sit close together on the circle, so the tightest spelling is the right
+    // one. Leaving the usual choice costs something too, by how odd the other name looks
+    // (values for C major, from E flat = D sharp round to G sharp = A flat).
+    constexpr std::array<float, 12> oddness { 0.6f, 0.6f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.0f, 0.3f, 0.1f };
+    auto best = 0;
+    auto lowestCost = 1.0e6f;
+    for (const auto lean : { 0, 1, -1, 2, -2, 3, -3 })
+    {
+        auto low = 100, high = -100;
+        std::array<float, 12> cost {};
+        for (const auto pitch : midi)
+        {
+            const auto place = placeInFifths(pitch, keySignature, lean);
+            const auto usual = static_cast<std::size_t>(placeInFifths(pitch, keySignature, 0) - keySignature + 3);
+            cost[usual] = place == placeInFifths(pitch, keySignature, 0) ? 0.0f : oddness[usual];
+            low = juce::jmin(low, place);
+            high = juce::jmax(high, place);
+        }
+        const auto total = std::accumulate(cost.begin(), cost.end(), static_cast<float>(high - low));
+        if (total < lowestCost - 1.0e-4f)
+        {
+            lowestCost = total;
+            best = lean;
+        }
+    }
+    return midi.size() > 1 ? best : 0;
+}
+
+SpelledPitch spellPitch(int midi, int keySignature, int lean)
+{
+    const auto fifths = placeInFifths(midi, keySignature, lean);
     constexpr std::array<int, 7> letters { 3, 0, 4, 1, 5, 2, 6 }; // F C G D A E B
     const auto shifted = fifths + 1 + 7 * 4;                      // keeps the division positive
     SpelledPitch result;

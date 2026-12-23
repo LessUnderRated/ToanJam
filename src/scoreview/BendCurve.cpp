@@ -11,6 +11,7 @@ namespace
 {
 constexpr float kLine = 0.12f;
 constexpr float kLevelStep = 1.25f;
+constexpr float kShortestHold = 1.8f; // a dash or two would only read as an underlined label
 
 juce::Path arrowHead(juce::Point<float> tip, bool up)
 {
@@ -86,7 +87,7 @@ void drawBend(const std::vector<CurvePoint>& curve, const BendDrawing& d, Ink in
         const auto x = juce::jmax(pen.x + 0.8f, d.left + (d.right - d.left) * juce::jlimit(0.0f, 1.0f, curve[i].position));
         if (std::abs(target - level) < 0.05f)
         {
-            if (level > 0.1f)
+            if (level > 0.1f && x - pen.x > kShortestHold)
                 for (auto dash = pen.x + 0.15f; dash + 0.35f < x; dash += 0.65f)
                     out.box({ dash, pen.y - kLine * 0.5f, 0.35f, kLine }, ink, Role::bend);
             pen.x = level > 0.1f ? x : juce::jmin(x, d.left + (d.right - d.left) * 0.4f);

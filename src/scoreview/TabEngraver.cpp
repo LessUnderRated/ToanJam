@@ -135,6 +135,9 @@ private:
 
     void drawSlur(const SlurRun& slur)
     {
+        // Legato onto another string has no line to follow here; the notation shows it.
+        if (plan_.note(slur.from).stringIndex != plan_.note(slur.to).stringIndex)
+            return;
         const auto middle = [&](const NoteAnchor& anchor)
         {
             return juce::Point<float>((labelEdge(anchor, false) + labelEdge(anchor, true)) * 0.5f,
@@ -159,7 +162,7 @@ private:
     {
         if (beat.beat->notes.empty())
             return;
-        auto top = 1000.0f, bottom = -1000.0f, left = 1000.0f;
+        auto top = out_.height(), bottom = 0.0f, left = measure.xOf(beat) + beat.headWidth * 0.5f;
         for (std::size_t n = 0; n < beat.frets.size(); ++n)
         {
             top = juce::jmin(top, y(beat.beat->notes[n]));

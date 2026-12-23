@@ -206,6 +206,23 @@ private:
                 expectEquals((pitch.step / 7) * 12 + semitones[pitch.letter()] + pitch.alter, midi);
             }
 
+        beginTest("chords are spelled in thirds and fifths");
+        const auto chord = [&](std::vector<int> midi, int key, std::vector<std::pair<int, int>> expected)
+        {
+            const auto lean = chordLean(midi, key);
+            for (std::size_t i = 0; i < midi.size(); ++i)
+            {
+                const auto pitch = spellPitch(midi[i], key, lean);
+                expect(pitch.letter() == expected[i].first && pitch.alter == expected[i].second, "note " + juce::String(midi[i]));
+            }
+        };
+        chord({ 66, 70 }, 0, { { 3, 1 }, { 5, 1 } });              // F# A#, not F# Bb
+        chord({ 56, 63 }, 0, { { 5, -1 }, { 2, -1 } });            // Ab Eb, not G# Eb
+        chord({ 56, 63, 68, 73 }, 0, { { 5, -1 }, { 2, -1 }, { 5, -1 }, { 1, -1 } }); // Absus4 stays flat too
+        chord({ 61, 68 }, 0, { { 0, 1 }, { 4, 1 } });              // C# G#
+        chord({ 60, 64, 67, 70 }, 0, { { 0, 0 }, { 2, 0 }, { 4, 0 }, { 6, -1 } }); // C7 keeps its B flat
+        chord({ 60, 63, 67 }, 0, { { 0, 0 }, { 2, -1 }, { 4, 0 } });
+
         beginTest("the open low E string is written an octave up");
         ScoreTrack track;
         expectEquals(writtenPitch(track, note(0, 0)), 52);
@@ -329,6 +346,15 @@ private:
             bottom = system.y + system.height;
             if (layout.options.width > 0.0f && s + 1 < layout.systems.size() && layout.width <= layout.options.width + 0.01f)
                 expectWithinAbsoluteError(system.width, layout.options.width, 0.2f);
+
+            for (const auto& item : system.items)
+            {
+                if (item.role == Role::ledger && item.bounds.getWidth() > 6.0f)
+                    expect(false, "stray ledger line, " + describe(item));
+                if (item.bounds.getX() < -1.0f || item.bounds.getRight() > system.width + 1.5f || item.bounds.getY() < -0.1f
+                    || item.bounds.getBottom() > system.height + 0.1f)
+                    expect(false, "ink outside the system, " + describe(item));
+            }
 
             auto edge = 0.0f;
             for (const auto& measure : system.measures)

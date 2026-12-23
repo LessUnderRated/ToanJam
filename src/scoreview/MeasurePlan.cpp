@@ -69,10 +69,11 @@ FretLabel fretLabel(const ScoreNote& note)
     return label;
 }
 
-// Every rise, hold and release of a bend needs its own stretch of arrow.
+// Room behind a fret number for its bend: every rise, hold and release needs a stretch of
+// arrow, and the last amount written over it half its width.
 float bendWidth(const ScoreNote& note)
 {
-    return note.bend.empty() ? 0.0f : 0.4f + 0.9f * static_cast<float>(juce::jmin(5, static_cast<int>(note.bend.size()) - 1));
+    return note.bend.empty() ? 0.0f : 1.05f + 0.8f * static_cast<float>(juce::jmin(5, static_cast<int>(note.bend.size()) - 1));
 }
 
 // Works out one measure; the accidentals in force are the state that needs an object.
@@ -104,6 +105,29 @@ public:
     }
 
 private:
+    // How the accidentals of a beat are chosen. Tied notes keep the spelling they started with.
+    int leanOf(int voice, int index) const
+    {
+        auto measure = plan_.index;
+        const auto beatsIn = [&](int m) -> const std::vector<Beat>&
+        {
+            return track_.measures[static_cast<std::size_t>(m)].voices[static_cast<std::size_t>(voice)].beats;
+        };
+        const auto isTied = [](const ScoreNote& n) { return n.tied; };
+        const auto* beat = &beatsIn(measure)[static_cast<std::size_t>(index)];
+        while (std::any_of(beat->notes.begin(), beat->notes.end(), isTied))
+        {
+            if (index == 0 && (measure == 0 || beatsIn(measure - 1).empty()))
+                break;
+            index = index > 0 ? index - 1 : static_cast<int>(beatsIn(--measure).size()) - 1;
+            beat = &beatsIn(measure)[static_cast<std::size_t>(index)];
+        }
+        std::vector<int> pitches;
+        for (const auto& note : beat->notes)
+            pitches.push_back(writtenPitch(track_, note));
+        return chordLean(pitches, plan_.fifths());
+    }
+
     void addBeats()
     {
         const auto clefStep = bottomLineStep(plan_.content->clef);
@@ -120,6 +144,7 @@ private:
                 beat.voice = v;
                 beat.index = static_cast<int>(i);
                 beat.span = spans[i];
+                beat.lean = track_.percussion ? 0 : leanOf(v, beat.index);
                 for (std::size_t n = 0; n < beat.beat->notes.size(); ++n)
                 {
                     const auto& note = beat.beat->notes[n];
@@ -134,7 +159,7 @@ private:
                     }
                     else
                     {
-                        head.staffStep = spellPitch(writtenPitch(track_, note), plan_.fifths()).step - clefStep;
+                        head.staffStep = spellPitch(writtenPitch(track_, note), plan_.fifths(), beat.lean).step - clefStep;
                     }
                     head.glyph = headGlyph(note, beat.beat->duration, track_.percussion);
                     beat.heads.push_back(head);
@@ -317,13 +342,14 @@ private:
                 const auto written = writtenPitch(track_, note);
                 if (note.grace)
                 {
-                    const auto pitch = spellPitch(written - note.fret + note.grace->fret, plan_.fifths());
+                    const auto pitch = spellPitch(written - note.fret + note.grace->fret, plan_.fifths(), beat.lean);
                     head.graceStep = pitch.step - bottomLineStep(plan_.content->clef);
                     head.graceAccidental = requiredAccidental(pitch);
                 }
-                if (note.tied)
-                    continue; // the note it continues already carries the accidental
-                head.accidental = requiredAccidental(spellPitch(written, plan_.fifths()));
+                // A held note already has its accidental, and a dead one has no pitch to alter.
+                if (note.tied || hasTechnique(note.techniques, Technique::mute))
+                    continue;
+                head.accidental = requiredAccidental(spellPitch(written, plan_.fifths(), beat.lean));
                 if (head.accidental != 0)
                     pending.push_back({ &head, beat.dx });
             }
@@ -406,11 +432,19 @@ private:
             if (beat.beam < 0 && beat.stemUp && !beat.heads.empty() && beamCount(beat.beat->duration) > 0)
                 right = juce::jmax(right, beat.headWidth + 0.85f);
         }
+        const auto& notes = beat.beat->notes;
+        const auto bends = static_cast<int>(std::count_if(notes.begin(), notes.end(), [](const ScoreNote& n) { return !n.bend.empty(); }));
+        for (std::size_t n = 0; n < beat.frets.size(); ++n)
+            if (!notes[n].bend.empty())
+                right = juce::jmax(right, fretRight(beat, n) + bendWidth(notes[n]) + kBendStagger * static_cast<float>(bends - 1));
         if (tab_)
             for (std::size_t n = 0; n < beat.frets.size(); ++n)
             {
-                left = juce::jmin(left, (beat.headWidth - beat.frets[n].width) * 0.5f);
-                right = juce::jmax(right, fretRight(beat, n), beat.headWidth + bendWidth(beat.beat->notes[n]));
+                const auto slide = notes[n].slide;
+                const auto lead = slide == SlideType::intoFromBelow || slide == SlideType::intoFromAbove ? 1.1f : 0.0f;
+                const auto tail = slide == SlideType::outDown || slide == SlideType::outUp ? 1.1f : 0.0f;
+                left = juce::jmin(left, (beat.headWidth - beat.frets[n].width) * 0.5f - lead);
+                right = juce::jmax(right, fretRight(beat, n) + tail);
             }
         return { left, right };
     }

@@ -105,15 +105,16 @@ private:
         // Each line is as wide as the heads it carries, displaced ones included.
         const auto draw = [&](int line, auto carries)
         {
-            auto left = 1000.0f, right = -1000.0f;
+            juce::Range<float> covered;
             for (const auto& head : beat.heads)
                 if (carries(head.staffStep))
                 {
-                    left = juce::jmin(left, x + head.dx);
-                    right = juce::jmax(right, x + head.dx + beat.headWidth);
+                    const auto width = juce::Range<float>::withStartAndLength(head.dx, beat.headWidth);
+                    covered = covered.isEmpty() ? width : covered.getUnionWith(width);
                 }
-            out_.box({ left - style::kLedgerExtension, 4.0f - static_cast<float>(line) * 0.5f - style::kLedger * 0.5f,
-                       right - left + style::kLedgerExtension * 2.0f, style::kLedger }, ink, Role::ledger);
+            out_.box({ x + covered.getStart() - style::kLedgerExtension,
+                       4.0f - static_cast<float>(line) * 0.5f - style::kLedger * 0.5f,
+                       covered.getLength() + style::kLedgerExtension * 2.0f, style::kLedger }, ink, Role::ledger);
         };
         for (int line = 10; line <= beat.heads.back().staffStep; line += 2)
             draw(line, [&](int step) { return step >= line; });

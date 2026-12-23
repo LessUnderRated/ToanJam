@@ -18,7 +18,10 @@ struct SpelledPitch
 
 // Fretted instruments are written an octave above where they sound.
 int writtenPitch(const ScoreTrack& track, const ScoreNote& note);
-SpelledPitch spellPitch(int midi, int keySignature);
+// `lean` tips the choice towards sharps (positive) or flats, see chordLean().
+SpelledPitch spellPitch(int midi, int keySignature, int lean = 0);
+// The lean that spells a chord in thirds: F sharp with A sharp rather than with B flat.
+int chordLean(const std::vector<int>& midi, int keySignature);
 int keyAlteration(int letter, int keySignature);
 juce::String pitchName(int midi); // sharps, middle C = C4
 juce::String tuningText(const ScoreTrack& track); // "E A D G B E, capo 2"
