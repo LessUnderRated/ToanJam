@@ -77,6 +77,7 @@ void EditorCommands::addEditing()
     add(edit, editSelectMeasure, "Select measure", { key('a', kCtrl | kShift) }, [&c]
         { c.selectMeasures(c.measures().getStart(), c.measures().getEnd() - 1); });
     add(edit, editSelectAll, "Select all", { key('a', kCtrl) }, [&c] { c.selectAll(); });
+    add(edit, editLoopSelection, "Loop the selection", { key('l', kCtrl | kShift) }, [&c] { c.loopSelection(); });
 }
 
 void EditorCommands::addNavigation()

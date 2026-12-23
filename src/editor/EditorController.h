@@ -53,6 +53,7 @@ public:
     void selectMeasures(int first, int last);
     void selectAll();
     void dropRange();
+    void loopSelection(); // plays the selected beats, or the measure at the cursor, round and round
 
     // One digit of a fret number; a second one soon after makes it two digits long.
     void typeDigit(int digit, double nowMs);

@@ -263,7 +263,14 @@ void EditorComponent::showContextMenu(juce::Point<int> at)
 
 void EditorComponent::showInCallOut(std::unique_ptr<juce::Component> content, juce::Rectangle<int> anchor)
 {
-    juce::CallOutBox::launchAsynchronously(std::move(content), anchor, this);
+    auto& box = juce::CallOutBox::launchAsynchronously(std::move(content), anchor, this);
+    // Typing goes on in the score once the form is gone.
+    juce::ModalComponentManager::getInstance()->attachCallback(&box, juce::ModalCallbackFunction::create(
+        [editor = juce::Component::SafePointer<EditorComponent>(this)](int)
+        {
+            if (editor != nullptr && editor->isShowing())
+                editor->grabKeyboardFocus();
+        }));
 }
 
 void EditorComponent::showKeyMenu(juce::Rectangle<int> anchor)

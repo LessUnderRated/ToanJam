@@ -263,6 +263,24 @@ void EditorController::dropRange()
     refresh();
 }
 
+void EditorController::loopSelection()
+{
+    const auto range = beats();
+    const auto tickOf = [&](edits::BeatAddress at, bool end)
+    {
+        const auto length = score_->measures[static_cast<std::size_t>(at.measure)].ticks();
+        const auto* voice = edits::voiceAt(*score_, range.track, at.measure, range.voice);
+        const auto spans = voice != nullptr ? beatSpans(*voice) : std::vector<BeatSpan>();
+        if (!hasRange() || allTracks_ || at.beat >= static_cast<int>(spans.size()))
+            return end ? length : 0;
+        const auto& span = spans[static_cast<std::size_t>(at.beat)];
+        return juce::jmin(length, end ? span.end() : span.start);
+    };
+    const auto start = nearestTimeOf(document_, { range.first.measure, tickOf(range.first, false) }, transport_.getPositionSec());
+    const auto end = timeAtScorePosition(*score_, document_.timeline(), { range.last.measure, tickOf(range.last, true) }, start);
+    transport_.setLoopRegion(start, end, true);
+}
+
 void EditorController::edit(const juce::String& name, const std::function<void(Score&)>& change, const juce::String& mergeId)
 {
     const juce::ScopedValueSetter<bool> setter(extending_, true); // a clamped cursor keeps the range

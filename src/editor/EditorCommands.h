@@ -43,7 +43,9 @@ enum EditorCommandId : juce::CommandID
     noteSlideOff, noteSlideShift, noteSlideLegato, noteSlideInBelow, noteSlideInAbove, noteSlideOutDown, noteSlideOutUp,
     noteFadeIn, noteFadeOut,
 
-    labelEdit, labelDelete, labelFirst, labelPrevious, labelNext, labelLast
+    labelEdit, labelDelete, labelFirst, labelPrevious, labelNext, labelLast,
+
+    editLoopSelection
 };
 
 enum class CommandMenu { edit, navigate, track, measure, beat, note, label };
