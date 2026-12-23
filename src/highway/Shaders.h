@@ -88,13 +88,15 @@ void main()
     vec3 n = normalize(facing);
     vec3 v = normalize(eye - world);
     vec3 l = normalize(vec3(-0.30, 0.90, -0.36));
-    // The face towards the player comes out at very nearly the colour itself, so that the
-    // contrast with the number on it is the one the palette was chosen for.
-    float light = 0.30 + 0.88 * max(dot(n, l), 0.0) + 0.22 * (0.5 + 0.5 * n.y);
+    // The face towards the player has the colour itself, so that the contrast with the number on
+    // it is the one the palette was chosen for. The top catches the light, the rest is in shade.
+    vec3 share = n * n;
+    float light = share.z + share.x * (n.x < 0.0 ? 0.42 : 0.26) + share.y * (n.y > 0.0 ? 1.0 : 0.12);
+    float sheen = n.y > 0.0 ? 0.38 * share.y : 0.0;
     float gloss = pow(max(dot(n, normalize(l + v)), 0.0), 60.0);
     float clear = 1.0 - smoothstep(fog.x, fog.y, world.z);
     float a = tint.a * clear * clear;
-    result = vec4((tint.rgb * light + vec3(0.10) * gloss) * a, a);
+    result = vec4((mix(tint.rgb * light, vec3(1.0), sheen) + vec3(0.10) * gloss) * a, a);
 }
 )";
 

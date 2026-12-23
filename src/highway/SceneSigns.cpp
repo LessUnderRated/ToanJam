@@ -46,8 +46,7 @@ public:
             const auto until = bend.timeSec - c_.now();
             if (until <= 0.0)
                 continue;
-            auto at = c_.soundingPoint(note, bend.timeSec);
-            at.z = c_.zAt(bend.timeSec);
+            const auto at = c_.comingPoint(note, bend.timeSec);
             const auto alpha = within(until, 3.0f, 3.6f);
             // A string bent before it is struck has its tile here already, which leaves room for the amount only.
             const auto beforehand = bend.timeSec - note.startSec < 0.05;
@@ -64,8 +63,7 @@ public:
         const auto until = note.endSec - c_.now();
         if (note.slideTo <= 0 || !note.slidePitched || note.has(Technique::linkNext) || until <= 0.0)
             return;
-        auto at = c_.soundingPoint(note, note.endSec);
-        at.z = c_.zAt(note.endSec);
+        const auto at = c_.comingPoint(note, note.endSec);
         add(note.endSec, juce::String(note.slideTo), at + c_.camera.up() * 0.24f, 0.30f, within(until, 3.0f, 3.6f));
     }
 
@@ -73,8 +71,7 @@ public:
     {
         if (!onset.palmMuteTag || onset.chord)
             return;
-        auto at = c_.soundingPoint(c_.noteOf(onset, 0), onset.timeSec);
-        at.z = c_.zAt(onset.timeSec);
+        const auto at = c_.comingPoint(c_.noteOf(onset, 0), onset.timeSec);
         add(onset.timeSec, "PM", at + c_.camera.up() * 0.38f, 0.22f, within(onset.timeSec - c_.now(), 2.4f, 3.0f));
     }
 
@@ -84,8 +81,7 @@ public:
         const auto until = note.startSec - c_.now();
         if (note.fret != 0 || note.has(Technique::mute) || until <= 0.0 || c_.onsetOf(note).chord)
             return;
-        auto at = c_.soundingPoint(note, note.startSec);
-        at.z = c_.zAt(note.startSec);
+        const auto at = c_.comingPoint(note, note.startSec);
         const auto attack = attackText(note);
         const auto shape = shapeText(note);
         add(note.startSec, attack + (attack.isNotEmpty() && shape.isNotEmpty() ? " " : "") + shape,
@@ -111,7 +107,7 @@ public:
         if (isBar(onset))
             add(onset.timeSec, text, { (left + right) * 0.5f, 0.36f, z }, 0.26f, alpha);
         else
-            add(onset.timeSec, text, { right + 0.12f, c_.layout.topY() - 0.14f, z }, 0.26f, alpha, Align::left);
+            add(onset.timeSec, text, { right + 0.12f, c_.topAt(z) - 0.14f, z }, 0.26f, alpha, Align::left);
     }
 
     // To the left of the frame, or above it where the picture ends.
@@ -121,7 +117,7 @@ public:
         const auto text = juce::String(juce::CharPointer_UTF8(name.c_str()));
         const auto z = c_.zAt(timeSec);
         const auto beside = left - 0.14f - atlas_.width(text) * kHeight > c_.camera.leftEdge(z) + 0.4f;
-        const auto top = c_.layout.topY();
+        const auto top = c_.topAt(z);
         add(timeSec, text, beside ? Vec3 { left - 0.14f, top - 0.16f, z } : Vec3 { left, top + 0.26f, z }, kHeight,
             within(timeSec - c_.now(), 3.2f, 3.8f), beside ? Align::right : Align::left);
     }

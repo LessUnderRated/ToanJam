@@ -74,6 +74,14 @@ Vec3 SceneContext::soundingPoint(const PreparedNote& note, double timeSec) const
     return point;
 }
 
+Vec3 SceneContext::comingPoint(const PreparedNote& note, double timeSec) const
+{
+    auto point = soundingPoint(note, timeSec);
+    point.z = zAt(timeSec);
+    point.y *= layout.climbAt(point.z);
+    return point;
+}
+
 float ScreenBox::gapTo(const ScreenBox& other) const
 {
     const auto x = std::max({ 0.0f, other.left - right, left - other.right });
@@ -121,6 +129,7 @@ void HighwayScene::build(const PreparedSong& song, const HighwaySettings& settin
     if (settings.ghostNotes && song.ghost)
         drawGhostNotes(context, *song.ghost, board);
     drawChords(context, board);
+    drawFootprints(context, tiles, board);
     drawTrails(context, board);
     drawFretboard(context, board);
     drawHits(context, board);

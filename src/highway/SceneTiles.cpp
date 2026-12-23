@@ -7,8 +7,12 @@ namespace
 {
 constexpr float kHalfHeight = 0.195f;
 constexpr float kBarHalfHeight = 0.0675f; // of an open string
-constexpr float kHalfDepth = 0.067f;
-constexpr float kDashHeight = 0.24f; // of a full tile
+constexpr float kHalfDepth = 0.20f;
+constexpr float kBarHalfDepth = 0.09f;
+constexpr float kDashHeight = 0.20f; // of a full tile
+constexpr float kOpenHeight = 0.80f; // the same, when it has just opened
+constexpr float kFullSec = 0.5f;     // before it is played
+constexpr float kNumberShare = 0.78f; // most of a tile's height that writing takes up
 constexpr float kWidestHalf = 0.54f;
 constexpr float kWidthOfCell = 0.92f;
 constexpr float kNumberHeight = 0.28f;
@@ -47,7 +51,7 @@ void drawTile(const SceneContext& c, const Tile& tile, Mesh<SolidVertex>& solids
     if (!c.style.darkTiles)
     {
         const auto corner = std::min(0.06f, h * 0.6f);
-        const auto bevel = std::min(0.03f, h * 0.3f);
+        const auto bevel = std::min(0.045f, h * 0.35f);
         if (capped)
             add(roundedBox(tile.halfWidth, h, corner), 0.0f, ink.lit(0.22f), bevel);
         add(roundedBox(w, h, corner), capped ? 0.012f : 0.0f, ink, bevel);
@@ -107,14 +111,15 @@ std::vector<Tile> collectTiles(const SceneContext& c)
         if (isBar(*onset))
             continue;
         const auto open = 1.0f - smoothstep(0.0f, Tile::kOpeningSec, c.secondsUntil(onset->timeSec) - c.settings.revealSeconds);
+        const auto approach = 1.0f - saturate((c.secondsUntil(onset->timeSec) - kFullSec)
+                                              / std::max(0.1f, c.settings.revealSeconds - kFullSec));
+        const auto grown = lerp(kOpenHeight, 1.0f, approach);
         for (int i = 0; i < onset->noteCount; ++i)
         {
             const auto& note = c.noteOf(*onset, i);
             Tile tile;
             tile.note = &note;
-            tile.centre = c.soundingPoint(note, note.startSec);
-            tile.centre.z = c.zAt(note.startSec);
-            tile.halfDepth = kHalfDepth;
+            tile.centre = c.comingPoint(note, note.startSec);
             tile.open = open;
             // A dead note has no pitch, so on an open string it is a tile like any other.
             tile.bar = note.fret == 0 && !note.has(Technique::mute);
@@ -123,12 +128,23 @@ std::vector<Tile> collectTiles(const SceneContext& c)
                 const auto [left, right] = c.laneEdges(onset->laneFret, onset->laneWidth);
                 tile.halfWidth = (right - left) * 0.5f;
                 tile.halfHeight = kBarHalfHeight;
+                tile.halfDepth = kBarHalfDepth;
             }
             else
             {
                 tile.halfWidth = std::min(kWidestHalf, c.layout.cellWidth(note.fret) * 0.5f * kWidthOfCell);
-                tile.halfHeight = kHalfHeight * lerp(kDashHeight, 1.0f, open);
+                tile.halfHeight = kHalfHeight * lerp(kDashHeight, grown, open);
+                tile.halfDepth = kHalfDepth * lerp(0.4f, 1.0f, open);
+                if (onset->chord) // stacked tiles share the room between two strings, front and top together
+                {
+                    const auto room = 0.47f * SceneLayout::kStringSpacing * c.layout.climbAt(tile.centre.z);
+                    const auto eye = c.camera.eye();
+                    const auto steepness = (eye.y - tile.centre.y) / (tile.centre.z - eye.z);
+                    tile.halfHeight = std::min(tile.halfHeight, room * 0.82f);
+                    tile.halfDepth = std::min(tile.halfDepth, (room - tile.halfHeight) / std::max(0.05f, steepness));
+                }
             }
+            tile.centre.z += tile.halfDepth; // the front is what meets the string
 
             const auto w = kRight * tile.halfWidth;
             const auto h = Tile::up() * tile.halfHeight;
@@ -145,7 +161,6 @@ std::vector<Tile> collectTiles(const SceneContext& c)
 std::vector<TileText> placeNumbers(const SceneContext& c, const std::vector<Tile>& tiles, TextAtlas& atlas)
 {
     std::vector<TileText> texts;
-    const auto numberHeight = c.style.darkTiles ? kFrameNumberHeight : kNumberHeight;
     const auto border = c.style.darkTiles ? kBorder : 0.0f;
 
     // Adds a text unless something covers it, and returns how visible it is.
@@ -185,6 +200,8 @@ std::vector<TileText> placeNumbers(const SceneContext& c, const std::vector<Tile
         if (tile.bar)
             continue;
 
+        const auto numberHeight = std::min(c.style.darkTiles ? kFrameNumberHeight : kNumberHeight,
+                                           2.0f * (tile.halfHeight - border) * (c.style.darkTiles ? 0.9f : kNumberShare));
         // The number and its symbols stand in the middle as one group, smaller if they have to be.
         const auto number = numberText(c, *tile.note);
         const auto attack = attackText(*tile.note);
@@ -214,6 +231,26 @@ void drawTiles(const SceneContext& c, const std::vector<Tile>& tiles, Mesh<Solid
 {
     for (auto tile = tiles.rbegin(); tile != tiles.rend(); ++tile)
         drawTile(c, *tile, solids);
+}
+
+void drawFootprints(const SceneContext& c, const std::vector<Tile>& tiles, FlatPainter& board)
+{
+    for (auto tile = tiles.rbegin(); tile != tiles.rend(); ++tile)
+    {
+        if (tile->bar || c.onsetOf(*tile->note).chord) // a chord has its frame
+            continue;
+        // Gone before they are seen among the strings, where they would look like notes themselves.
+        const auto& at = tile->centre;
+        const Vec3 foot { at.x, 0.016f, at.z };
+        const auto lowest = c.camera.project({ at.x, c.layout.topY(), 0.0f }).y;
+        const auto clear = smoothstep(lowest, lowest + 0.12f, c.camera.project(foot).y);
+        const auto ink = c.noteInk(*tile->note).withAlpha(0.28f * clear);
+        if (clear <= 0.0f)
+            continue;
+        const auto x = kRight * tile->halfWidth;
+        board.line(foot - x, foot + x, 0.06f, ink);
+        board.line(foot, { at.x, at.y - tile->halfHeight, at.z }, 0.025f, ink);
+    }
 }
 
 void drawNumbers(const SceneContext& c, const std::vector<TileText>& texts, FlatPainter& numbers)

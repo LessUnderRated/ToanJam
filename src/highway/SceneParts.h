@@ -54,6 +54,9 @@ struct SceneContext
     float pushPerSemitone(int stringIndex) const;
     // Where a note is while it sounds, or waits to: middle of the hand for an open string.
     Vec3 soundingPoint(const PreparedNote& note, double timeSec) const;
+    // The same on its way there, as far off as it still is.
+    Vec3 comingPoint(const PreparedNote& note, double timeSec) const;
+    float topAt(float z) const { return layout.topY() * layout.climbAt(z); }
 };
 
 // A chord that only repeats a shape, or is struck dead, comes as a low bar without tiles.
@@ -78,12 +81,12 @@ ScreenBox screenBoxOf(const SceneContext& context, std::initializer_list<Vec3> p
 // A line of text from its origin, as FlatPainter::text places it.
 ScreenBox screenBoxOf(const SceneContext& context, Vec3 origin, Vec3 up, float width, float height, Align align);
 
-// A coming note, leaning back so that its face looks at the player. From afar it is a thin
-// dash that opens a set time before it is played.
+// A coming note: a solid block whose front meets the string as it is played. From afar it is a
+// thin dash. It opens a set time before it is played and keeps growing until it is close.
 struct Tile
 {
-    static constexpr float kLean = 0.35f;
-    static constexpr float kOpeningSec = 0.35f;
+    static constexpr float kLean = 0.10f;
+    static constexpr float kOpeningSec = 0.6f;
 
     const PreparedNote* note = nullptr;
     Vec3 centre;
@@ -124,6 +127,7 @@ void drawFloor(const SceneContext& context, FlatPainter& board);
 void drawRails(const SceneContext& context, FlatPainter& board); // measure numbers, section names
 void drawGhostNotes(const SceneContext& context, const PreparedTrack& ghost, FlatPainter& board);
 void drawChords(const SceneContext& context, FlatPainter& board); // frames, bars, and strips to hold
+void drawFootprints(const SceneContext& context, const std::vector<Tile>& tiles, FlatPainter& board); // where tiles stand
 void drawTrails(const SceneContext& context, FlatPainter& board);
 void drawFretboard(const SceneContext& context, FlatPainter& board);
 void drawHits(const SceneContext& context, FlatPainter& board);

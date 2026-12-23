@@ -37,8 +37,7 @@ void drawTrail(const SceneContext& c, const PreparedNote& note, FlatPainter& boa
     {
         const auto seconds = static_cast<float>(t - note.startSec);
         const auto progress = seconds / length;
-        Section s { c.soundingPoint(note, t), half, ink.faded(nearness(t - c.now())) };
-        s.centre.z = c.zAt(t);
+        Section s { c.comingPoint(note, t), half, ink.faded(nearness(t - c.now())) };
         if (note.has(Technique::trill))
             s.centre.x += std::sin(seconds * 36.0f) * half * 0.5f;
         if (tremolo)
@@ -65,7 +64,7 @@ void drawTrail(const SceneContext& c, const PreparedNote& note, FlatPainter& boa
     {
         board.beginStrip({ Shape::line, 0.0f });
         eachSection([&](const Section& s)
-        { board.stripPoint({ s.centre.x, rest, s.centre.z }, s.centre, s.ink.faded(0.6f)); });
+        { board.stripPoint({ s.centre.x, rest * c.layout.climbAt(s.centre.z), s.centre.z }, s.centre, s.ink.faded(0.6f)); });
     }
     board.beginStrip({ Shape::ribbon, open ? 0.2f : 0.6f });
     eachSection([&](const Section& s)
@@ -95,8 +94,7 @@ void drawGhostNotes(const SceneContext& c, const PreparedTrack& ghost, FlatPaint
         for (int i = 0; i < onset->noteCount; ++i)
         {
             const auto& note = own.noteOf(*onset, i);
-            auto at = own.soundingPoint(note, note.startSec);
-            at.z = own.zAt(note.startSec);
+            const auto at = own.comingPoint(note, note.startSec);
             const auto [left, right] = own.laneEdges(onset->laneFret, onset->laneWidth);
             const auto half = note.fret == 0 ? (right - left) * 0.5f : c.layout.cellWidth(note.fret) * 0.4f;
             board.line(at - kRight * half, at + kRight * half, 0.09f, ink::silver.withAlpha(0.35f));

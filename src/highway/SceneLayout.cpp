@@ -49,4 +49,9 @@ float SceneLayout::topY() const
     return kLowestRow + kStringSpacing * static_cast<float>(stringCount_ - 1) + 0.24f;
 }
 
+float SceneLayout::climbAt(float z) const
+{
+    return 1.0f - kClimb * std::clamp(z / kLength, 0.0f, 1.0f);
+}
+
 } // namespace toanjam::highway

@@ -28,7 +28,7 @@ void drawHoldStrip(const SceneContext& c, double startSec, double endSec, std::p
 
 void drawGate(const SceneContext& c, float z, std::pair<float, float> edges, float alpha, FlatPainter& board)
 {
-    const auto top = c.layout.topY();
+    const auto top = c.topAt(z);
     const auto ink = kChordInk.withAlpha(0.40f * alpha);
     for (const auto x : { edges.first, edges.second })
         board.line({ x, 0.03f, z }, { x, top, z }, 0.028f, ink);

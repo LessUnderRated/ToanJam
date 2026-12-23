@@ -27,12 +27,16 @@ public:
     float stringY(int stringIndex) const;
     float bottomY() const { return kLowestRow - 0.16f; } // of the fretboard that stands at the strings
     float topY() const;
+    // Notes set out low over the board and climb in a straight line to their string. This is the
+    // share of the string's height they have reached this far away.
+    float climbAt(float z) const;
 
     float timeZ(double secondsAhead) const { return static_cast<float>(secondsAhead) * unitsPerSecond_; }
     double secondsAhead(float z) const { return z / unitsPerSecond_; }
 
 private:
     static constexpr float kLowestRow = 0.675f;
+    static constexpr float kClimb = 0.35f; // of the height, over the whole length
 
     int stringCount_;
     int fretCount_;
