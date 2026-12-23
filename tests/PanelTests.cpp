@@ -545,6 +545,30 @@ private:
         for (int frame = 0; frame < 3; ++frame)
             matrix.update(document.timeline()[static_cast<std::size_t>(last)].startSec + 0.2 + frame * 0.01, true);
         expect(matrix.visibleMusic().to.measureIndex == last);
+
+        beginTest("matrix: scrolling up and down while playing does not hold the music back");
+        const auto barAt = [&](int bar) { return document.timeline()[static_cast<std::size_t>(bar)].startSec + 0.1; };
+        matrix.setZoom(3.0f);
+        matrix.update(barAt(0), true);
+        juce::MouseWheelDetails turn;
+        turn.deltaY = -0.5f;
+        const auto rowBefore = matrix.pointFor(0, 64).y;
+        matrix.mouseWheelMove(hand.at({ 500.0f, 500.0f }, {}), turn);
+        if (matrix.pointFor(0, 64).y == rowBefore) // at the end already, so the other way
+        {
+            turn.deltaY = 0.5f;
+            matrix.mouseWheelMove(hand.at({ 500.0f, 500.0f }, {}), turn);
+        }
+        expect(matrix.pointFor(0, 64).y != rowBefore, "the rows did not scroll");
+        matrix.update(barAt(last), true);
+        expectEquals(matrix.visibleMusic().to.measureIndex, last);
+
+        beginTest("matrix: scrolling sideways while playing does");
+        turn.deltaY = 1.0f;
+        matrix.mouseWheelMove(hand.at(matrix.pointFor(960, 64), juce::ModifierKeys::shiftModifier), turn);
+        const auto held = matrix.visibleMusic().from;
+        matrix.update(barAt(0), true);
+        expect(matrix.visibleMusic().from.measureIndex == held.measureIndex && matrix.visibleMusic().from.tick == held.tick);
         matrix.setZoom(1.0f);
         matrix.setContinuous(false);
         matrix.update(resting = 0.0, false);
@@ -552,6 +576,8 @@ private:
         home.measure = home.beat = 0;
         document.setCursor(home);
         matrix.update(resting, false);
+
+        testAutoFit();
 
         beginTest("matrix: any mix of gestures leaves a full, valid measure");
         auto random = getRandom();
@@ -572,6 +598,60 @@ private:
                 expectEquals(startTickOf(voice(document), static_cast<int>(beats.size())), 3840);
         }
         settings->set({});
+    }
+
+    void testAutoFit()
+    {
+        beginTest("matrix: auto fit keeps wide and narrow music in sight, and gives fast notes room");
+        auto score = makeEmptyScore(12);
+        const auto fill = [&](int bar, std::vector<StringFret> places, int denominator)
+        {
+            auto& beats = score.tracks[0].measures[static_cast<std::size_t>(bar)].voices[0].beats;
+            beats.clear();
+            for (int i = 0; i < denominator; ++i)
+            {
+                Beat beat;
+                beat.duration = { denominator };
+                ScoreNote note;
+                note.stringIndex = places[static_cast<std::size_t>(i) % places.size()].stringIndex;
+                note.fret = places[static_cast<std::size_t>(i) % places.size()].fret;
+                beat.notes.push_back(note);
+                beats.push_back(beat);
+            }
+        };
+        for (int bar = 0; bar < 6; ++bar)
+            fill(bar, { { 0, 0 }, { 5, 19 } }, 4); // three and a half octaves
+        for (int bar = 6; bar < 12; ++bar)
+            fill(bar, { { 3, 5 }, { 3, 7 } }, 16); // two close notes, fast
+
+        SongDocument document;
+        document.openScore(score);
+        TransportEngine transport(TransportEngine::Output::manual);
+        for (const auto continuous : { true, false })
+        {
+            MatrixPanel matrix(document, transport);
+            matrix.setSize(1000, 460);
+            matrix.setContinuous(continuous);
+            matrix.setAutoFit(true);
+            const auto playIn = [&](int bar)
+            {
+                for (int frame = 0; frame < 90; ++frame)
+                {
+                    juce::Thread::sleep(20);
+                    matrix.update(document.timeline()[static_cast<std::size_t>(bar)].startSec + frame * 0.002, true);
+                }
+            };
+            const auto inSight = [&](int pitch) { const auto y = matrix.pointFor(0, pitch).y; return y > 60.0f && y < 460.0f; };
+            playIn(1);
+            expect(inSight(40) && inSight(83), "wide music does not fit");
+            const auto wideRow = matrix.pointFor(0, 60).y - matrix.pointFor(0, 61).y;
+            const auto slowNote = matrix.pointFor(240, 60).x - matrix.pointFor(0, 60).x;
+            playIn(9);
+            expect(inSight(60) && inSight(62), "narrow music is out of sight");
+            expectGreaterThan(matrix.pointFor(0, 60).y - matrix.pointFor(0, 61).y, wideRow * 1.5f);
+            if (continuous)
+                expectGreaterThan(matrix.pointFor(240, 60).x - matrix.pointFor(0, 60).x, slowNote * 1.3f);
+        }
     }
 
     void testTimelineAndOverview()

@@ -181,6 +181,7 @@ public:
             setCursor(0, 17);
             shoot(panel, "matrix-continuous", { { 1280, 560 }, { 860, 300 } });
             shoot(panel, "matrix-gliding", { { 1280, 560 } }, document_->timeline()[18].startSec + 0.9, true);
+            shoot(panel, "matrix-tools", { { 860, 300 } });
             panel.setZoom(0.45f);
             shoot(panel, "matrix-far", { { 1280, 560 } }, document_->timeline()[18].startSec + 0.9, true);
         }

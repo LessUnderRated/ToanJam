@@ -22,6 +22,15 @@ constexpr double kPlayheadPlace = 0.3; // of the width, while the music glides p
 constexpr double kViewEase = 6.0;      // per second
 constexpr double kRowsEase = 4.0;
 constexpr double kHandsOffMs = 3000.0;
+
+// Auto fit
+constexpr double kFitEase = 2.2;      // per second
+constexpr double kFitTimeEase = 1.0;
+constexpr double kFitMargin = 1.5;    // rows above and below the notes
+constexpr double kLeastFitRow = 9.0, kMostFitRow = 44.0;
+constexpr double kNoteWidth = 34.0;   // for the shortest note, so that its name can be read
+constexpr double kLeastFitQuarter = 55.0, kMostFitQuarter = 210.0;
+constexpr double kFitSlack = 0.15;    // smaller changes are not worth the movement
 constexpr float kLeastZoom = 0.35f, kMostZoom = 3.0f;
 
 // Cymbals on top, kick at the bottom, like a drum staff.
@@ -40,6 +49,10 @@ MatrixPanel::MatrixPanel(SongDocument& document, TransportEngine& transport)
     continuousButton_.setTooltip("All bars side by side, gliding past while the song plays");
     continuousButton_.setWantsKeyboardFocus(false);
     continuousButton_.onClick = [this] { setContinuous(continuousButton_.getToggleState()); };
+    fitButton_.setTooltip("While the song plays, zoom and scroll to keep all the notes in sight");
+    fitButton_.setWantsKeyboardFocus(false);
+    fitButton_.onClick = [this] { setAutoFit(fitButton_.getToggleState()); };
+    toolbar_.addTool(fitButton_);
     toolbar_.addTool(continuousButton_);
     addAndMakeVisible(toolbar_);
     addChildComponent(timeBar_);
@@ -81,6 +94,101 @@ void MatrixPanel::setContinuous(bool continuous)
     repaint();
 }
 
+void MatrixPanel::setAutoFit(bool fit)
+{
+    fitButton_.setToggleState(fit, juce::dontSendNotification);
+    if (fit == autoFit_)
+        return;
+    autoFit_ = fit;
+    if (!fit && fit_.quarter > 0.0)
+        zoom_ = juce::jlimit(kLeastZoom, kMostZoom, static_cast<float>(fit_.quarter / kQuarterWidth)); // go on from here
+    fit_ = fitTarget_ = {};
+    resized();
+    setViewStart(viewStart_);
+    repaint();
+}
+
+void MatrixPanel::placeRows(float height)
+{
+    rowHeight_ = height;
+    scrollBar_.setRangeLimits(0.0, static_cast<double>(rows_.size()) * rowHeight_, juce::dontSendNotification);
+    scrollBar_.setCurrentRange(scrollBar_.getCurrentRangeStart(), gridArea().getHeight(), juce::dontSendNotification);
+    scrollBar_.setSingleStepSize(rowHeight_);
+}
+
+bool MatrixPanel::fitRows(double elapsedSec)
+{
+    const auto height = static_cast<double>(gridArea().getHeight());
+    if (height <= 0.0 || rows_.empty() || juce::Time::getMillisecondCounterHiRes() < followRowsAgainMs_)
+        return false;
+    if (fit_.rowHeight <= 0.0)
+        fit_.rowHeight = rowHeight_;
+    fit_.centre = (scrollBar_.getCurrentRangeStart() + height * 0.5) / fit_.rowHeight;
+
+    // What is in sight now, which includes what is about to be played.
+    auto top = static_cast<int>(rows_.size()), bottom = -1;
+    const auto from = viewStart(), to = from + ticksInView();
+    const auto shown = measuresInView();
+    for (int measure = shown.getStart(); measure <= shown.getEnd() && measure + 1 < static_cast<int>(starts_.size()); ++measure)
+        for (const auto other : { false, true })
+            for (const auto& note : notesOf(measure, other))
+            {
+                const auto start = starts_[static_cast<std::size_t>(measure)];
+                const auto row = std::find(rows_.begin(), rows_.end(), soundingPitch(*activeTrack(), { note.note.stringIndex, note.note.fret }));
+                if (row == rows_.end() || start + note.endTick <= from || start + note.startTick >= to)
+                    continue;
+                top = juce::jmin(top, static_cast<int>(row - rows_.begin()));
+                bottom = juce::jmax(bottom, static_cast<int>(row - rows_.begin()) + 1);
+            }
+    if (bottom >= 0)
+    {
+        const auto span = bottom - top + 2.0 * kFitMargin;
+        const auto wanted = juce::jlimit(kLeastFitRow, kMostFitRow, height / span);
+        const auto centre = (top + bottom) * 0.5;
+        const auto half = height * 0.5 / juce::jmax(1.0, fitTarget_.rowHeight);
+        const auto fits = top >= fitTarget_.centre - half && bottom <= fitTarget_.centre + half;
+        if (fitTarget_.rowHeight <= 0.0 || !fits || wanted > fitTarget_.rowHeight * (1.0 + 2.0 * kFitSlack))
+        {
+            fitTarget_.rowHeight = wanted;
+            fitTarget_.centre = centre;
+        }
+    }
+    if (fitTarget_.rowHeight <= 0.0)
+        return false;
+
+    const auto share = 1.0 - std::exp(-elapsedSec * kFitEase);
+    const auto before = std::pair { rowHeight_, scrollBar_.getCurrentRangeStart() };
+    fit_.rowHeight += (fitTarget_.rowHeight - fit_.rowHeight) * share;
+    fit_.centre += (fitTarget_.centre - fit_.centre) * share;
+    placeRows(static_cast<float>(fit_.rowHeight));
+    scrollBar_.setCurrentRangeStart(fit_.centre * fit_.rowHeight - height * 0.5, juce::dontSendNotification);
+    rowsTarget_ = scrollBar_.getCurrentRangeStart();
+    return std::abs(before.first - rowHeight_) > 0.001f || std::abs(before.second - rowsTarget_) > 0.05;
+}
+
+// Fast passages get more room. Looks at a fixed stretch of music, whatever the zoom shows of it.
+void MatrixPanel::fitTime(double now, double elapsedSec)
+{
+    constexpr double kBehind = 2.0 * kTicksPerQuarter, kAhead = 6.0 * kTicksPerQuarter;
+    auto shortest = 0;
+    for (std::size_t measure = 0; measure < bars_.size() && measure + 1 < starts_.size(); ++measure)
+        if (starts_[measure + 1] > now - kBehind && starts_[measure] < now + kAhead)
+            for (const auto& note : bars_[measure].notes)
+                if (note.length() >= kTicksPerQuarter / 8)
+                    shortest = shortest == 0 ? note.length() : juce::jmin(shortest, note.length());
+    if (fit_.quarter <= 0.0)
+        fit_.quarter = fitTarget_.quarter = kQuarterWidth * zoom_;
+    if (shortest > 0)
+    {
+        const auto wanted = juce::jlimit(kLeastFitQuarter, kMostFitQuarter, kNoteWidth * kTicksPerQuarter / shortest);
+        if (std::abs(wanted / fitTarget_.quarter - 1.0) > kFitSlack)
+            fitTarget_.quarter = wanted;
+    }
+    const auto before = pixelsPerTick();
+    fit_.quarter += (fitTarget_.quarter - fit_.quarter) * (1.0 - std::exp(-elapsedSec * kFitTimeEase));
+    setViewStart(now - (now - viewStart_) * before / pixelsPerTick()); // grows around the playhead
+}
+
 void MatrixPanel::setZoom(float zoom)
 {
     zoom_ = juce::jlimit(kLeastZoom, kMostZoom, zoom);
@@ -91,7 +199,7 @@ void MatrixPanel::setZoom(float zoom)
 
 double MatrixPanel::pixelsPerTick() const
 {
-    return continuous_ ? kQuarterWidth * zoom_ / kTicksPerQuarter
+    return continuous_ ? (fit_.quarter > 0.0 ? fit_.quarter : kQuarterWidth * zoom_) / kTicksPerQuarter
                        : juce::jmax(1.0, static_cast<double>(gridArea().getWidth())) / juce::jmax(1, header().ticks());
 }
 
@@ -170,20 +278,19 @@ void MatrixPanel::reveal(int measure)
         setViewStart(from - juce::jmax(0.0, view - (to - from)) * kPlayheadPlace);
 }
 
-void MatrixPanel::holdStill() { followAgainMs_ = juce::Time::getMillisecondCounterHiRes() + kHandsOffMs; }
-
 // Eases after the music, so that starting and small jumps do not jolt; far jumps are cuts.
-void MatrixPanel::glide(double now)
+void MatrixPanel::glide(double now, double elapsedSec)
 {
-    const auto clock = juce::Time::getMillisecondCounterHiRes();
-    const auto elapsed = juce::jlimit(0.0, 0.1, (clock - std::exchange(lastFrameMs_, clock)) / 1000.0);
-    easeRows(elapsed);
-    if (clock < followAgainMs_)
+    if (autoFit_)
+        fitTime(now, elapsedSec);
+    else
+        easeRows(elapsedSec);
+    if (juce::Time::getMillisecondCounterHiRes() < followAgainMs_)
         return;
     const auto view = ticksInView();
     const auto target = now - view * kPlayheadPlace;
     const auto away = target - viewStart_;
-    setViewStart(std::abs(away) > view ? target : viewStart_ + away * (1.0 - std::exp(-elapsed * kViewEase)));
+    setViewStart(std::abs(away) > view ? target : viewStart_ + away * (1.0 - std::exp(-elapsedSec * kViewEase)));
 }
 
 void MatrixPanel::easeRows(double elapsedSec)
@@ -195,11 +302,17 @@ void MatrixPanel::easeRows(double elapsedSec)
 
 void MatrixPanel::scrollBarMoved(juce::ScrollBar* bar, double newRangeStart)
 {
-    holdStill();
+    const auto handsOff = juce::Time::getMillisecondCounterHiRes() + kHandsOffMs;
     if (bar == &timeBar_)
+    {
+        followAgainMs_ = handsOff;
         setViewStart(newRangeStart);
+    }
     else
+    {
+        followRowsAgainMs_ = handsOff;
         rowsTarget_ = newRangeStart;
+    }
     repaint();
 }
 
@@ -265,9 +378,13 @@ void MatrixPanel::playbackMoved(double positionSec, bool playing)
         const auto position = scorePositionAt(*document_.score(), document_.timeline(), positionSec);
         if (position.measureIndex != measure_)
             showMeasure(position.measureIndex);
+        const auto clock = juce::Time::getMillisecondCounterHiRes();
+        const auto elapsed = juce::jlimit(0.0, 0.1, (clock - std::exchange(lastFrameMs_, clock)) / 1000.0);
+        if (autoFit_ && fitRows(elapsed))
+            repaint();
         if (continuous_)
         {
-            glide(starts_[static_cast<std::size_t>(measure_)] + position.tick);
+            glide(starts_[static_cast<std::size_t>(measure_)] + position.tick, elapsed);
             playheadX_ = xOf(measure_, position.tick);
             restingSec_.reset();
             repaint(getLocalBounds().withTrimmedTop(PanelToolbar::kHeight));
@@ -344,16 +461,15 @@ void MatrixPanel::resized()
     const auto comfortable = juce::jlimit(kRowHeight, 28.0f, static_cast<float>(grid.getHeight()) / 24.0f);
     rowHeight_ = fitting >= (percussion ? 12.0f : 20.0f) ? juce::jmin(fitting, 30.0f) : comfortable;
     rowHeight_ = juce::jmax(juce::jmin(fitting, 30.0f), juce::jlimit(7.0f, 60.0f, rowHeight_ * zoom_)); // zoomed out, they still fill the panel
-    scrollBar_.setRangeLimits(0.0, static_cast<double>(rowCount * rowHeight_), juce::dontSendNotification);
-    scrollBar_.setCurrentRange(scrollBar_.getCurrentRangeStart(), grid.getHeight(), juce::dontSendNotification);
-    scrollBar_.setSingleStepSize(rowHeight_);
+    placeRows(fit_.rowHeight > 0.0 ? static_cast<float>(fit_.rowHeight) : rowHeight_);
 }
 
 // Brings the measure's notes into view, moving no further than needed.
 void MatrixPanel::scrollToNotes()
 {
     const auto grid = gridArea();
-    if (grid.getHeight() <= 0 || rows_.empty())
+    if (grid.getHeight() <= 0 || rows_.empty()
+        || (isPlaying() && (autoFit_ || juce::Time::getMillisecondCounterHiRes() < followRowsAgainMs_)))
         return;
 
     auto top = static_cast<int>(rows_.size());
@@ -672,6 +788,7 @@ void MatrixPanel::mouseWheelMove(const juce::MouseEvent& event, const juce::Mous
     const auto grid = gridArea();
     if (event.mods.isCommandDown())
     {
+        setAutoFit(false); // zooming by hand takes over
         // What is under the mouse stays there.
         const auto x = juce::jlimit(static_cast<float>(grid.getX()), static_cast<float>(grid.getRight()), event.position.x) - static_cast<float>(grid.getX());
         const auto y = juce::jlimit(static_cast<float>(grid.getY()), static_cast<float>(grid.getBottom()), event.position.y) - static_cast<float>(grid.getY());
@@ -688,7 +805,7 @@ void MatrixPanel::mouseWheelMove(const juce::MouseEvent& event, const juce::Mous
     if (continuous_ && (event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY)))
     {
         const auto delta = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY;
-        holdStill();
+        followAgainMs_ = juce::Time::getMillisecondCounterHiRes() + kHandsOffMs;
         setViewStart(viewStart_ - delta * ticksInView() * 0.5);
         return;
     }

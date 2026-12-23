@@ -9,7 +9,8 @@ namespace toanjam
 
 // The track as a piano roll: one measure at a time, the cursor's or the one playing, or all of
 // them side by side, gliding past the playhead. Click to add a note, drag it to move, drag its
-// right edge to resize, double click or press Delete to remove. Ctrl and the wheel zoom.
+// right edge to resize, double click or press Delete to remove. Ctrl and the wheel zoom, or the
+// view fits itself to the notes that are playing.
 class MatrixPanel final : public ModulePanel, private juce::ScrollBar::Listener
 {
 public:
@@ -27,6 +28,8 @@ public:
 
     void setContinuous(bool continuous);
     bool isContinuous() const { return continuous_; }
+    void setAutoFit(bool fit); // while playing, zoom and scroll so that every note in sight fits
+    bool isAutoFit() const { return autoFit_; }
     void setZoom(float zoom);
     float zoom() const { return zoom_; }
     MusicSpan visibleMusic() const;
@@ -64,9 +67,11 @@ private:
     double viewStart() const;
     void setViewStart(double tick);
     void reveal(int measure);
-    void glide(double now);
+    void glide(double now, double elapsedSec);
+    bool fitRows(double elapsedSec); // true if the view changed
+    void fitTime(double now, double elapsedSec);
+    void placeRows(float height); // at this height, and tells the scroll bar
     void easeRows(double elapsedSec);
-    void holdStill(); // the user has scrolled, so playback leaves the view alone for a while
     float xOf(int measure, int tick) const;
     int measureAt(float x) const;
     juce::Range<int> measuresInView() const; // the end is included
@@ -92,6 +97,7 @@ private:
 
     PanelToolbar toolbar_;
     juce::ToggleButton continuousButton_ { "Continuous" };
+    juce::ToggleButton fitButton_ { "Auto fit" };
     juce::ScrollBar scrollBar_ { true };
     juce::ScrollBar timeBar_ { false };
     int measure_ = 0;
@@ -108,12 +114,25 @@ private:
     };
     bool continuous_ = false;
     float zoom_ = 1.0f;
+
+    // The view that fits, which takes the place of zoom_ once playback has set it.
+    struct Fit
+    {
+        double rowHeight = 0.0; // pixels
+        double centre = 0.0;    // in rows
+        double quarter = 0.0;   // pixels
+    };
+    bool autoFit_ = false;
+    Fit fit_;       // as shown; no quarter = not in use yet
+    Fit fitTarget_; // where it is heading
     std::vector<int> starts_;    // of every measure, and the end of the last
     std::vector<BarNotes> bars_; // of the active track
     double viewStart_ = 0.0;
     double rowsTarget_ = 0.0;
     double lastFrameMs_ = 0.0;
+    // After the user scrolls one way, playback leaves that direction alone until then.
     double followAgainMs_ = 0.0;
+    double followRowsAgainMs_ = 0.0;
     bool pressed_ = false; // the view stays put under the mouse
     std::optional<std::size_t> scrolledTrack_;
     Drag drag_;
