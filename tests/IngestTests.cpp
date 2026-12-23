@@ -5,6 +5,7 @@
 
 #include "PsarcFixture.h"
 #include "ingest/CdlcLoader.h"
+#include "ingest/SngToSong.h"
 #include "score/Score.h"
 
 namespace toanjam
@@ -162,6 +163,7 @@ public:
 
         testWholeSong();
         testNames();
+        testSwappedGuitars();
         testArrangement();
         testPhrases();
         testCapo();
@@ -281,6 +283,49 @@ private:
                        "{\"Name\":\"Intro\",\"ToneDescriptors\":[\"$[1]TREMOLO\"]},{\"Name\":\"loud\",\"ToneDescriptors\":[\"$[2]DISTORTION\"]}]",
                        chart, SngPlatform::pc);
         expectEquals(loadImportedSong(write("tones.psarc", files)).song.tracks.at(0).midiProgram, 30);
+    }
+
+    void testSwappedGuitars()
+    {
+        const auto part = [](TrackRole role, const char* label, int fret, bool chords)
+        {
+            Track track;
+            track.role = role;
+            track.name = label;
+            track.tuningMidi = { 40, 45, 50, 55, 59, 64 };
+            for (int i = 0; i < 60; ++i)
+                for (int string = 5; string >= (chords ? 3 : 5); --string)
+                {
+                    Note note;
+                    note.timeSec = i * 0.25;
+                    note.stringIndex = chords ? string - 3 : string;
+                    note.fret = fret;
+                    track.notes.insert(track.notes.begin() + static_cast<std::ptrdiff_t>(i * (chords ? 3 : 1)), note);
+                }
+            return track;
+        };
+
+        beginTest("a melody filed as rhythm becomes the lead");
+        Song song;
+        song.tracks = { part(TrackRole::lead, "Lead", 2, true), part(TrackRole::rhythm, "Rhythm", 12, false) };
+        fixSwappedGuitars(song);
+        expectEquals(juce::String(song.tracks[0].name), juce::String("Lead"));
+        expect(song.tracks[0].role == TrackRole::lead && song.tracks[1].role == TrackRole::rhythm);
+        expectEquals(song.tracks[0].notes.front().fret, 12);
+
+        beginTest("anything less clear stays as it was filed");
+        for (const auto& rhythm : { part(TrackRole::rhythm, "Rhythm", 12, true), part(TrackRole::rhythm, "Rhythm", 0, false),
+                                    part(TrackRole::rhythm, "Rhythm", 2, true) })
+        {
+            song.tracks = { part(TrackRole::lead, "Lead", rhythm.notes[0].fret == 0 ? 17 : 2, true), rhythm };
+            const auto before = song.tracks[0].notes.front().fret;
+            fixSwappedGuitars(song);
+            expectEquals(song.tracks[0].notes.front().fret, before);
+        }
+        song.tracks = { part(TrackRole::lead, "Lead", 2, true), part(TrackRole::lead, "Lead (bonus)", 2, true),
+                        part(TrackRole::rhythm, "Rhythm", 12, false) };
+        fixSwappedGuitars(song);
+        expectEquals(song.tracks[0].notes.front().fret, 2);
     }
 
     void testArrangement()

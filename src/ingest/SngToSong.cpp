@@ -490,6 +490,57 @@ void applyTiming(Song& song, const RsSng& sng)
     song.sections = readSections(sng);
 }
 
+void fixSwappedGuitars(Song& song)
+{
+    constexpr auto kHigherBy = 7.0;       // semitones on average
+    constexpr auto kMoreSingles = 0.35;   // of everything played
+    constexpr std::size_t kEnoughNotes = 50;
+
+    struct Character
+    {
+        double pitch = 0.0;
+        double singles = 0.0; // share of moments with one note instead of a chord
+    };
+    const auto characterOf = [](const Track& track)
+    {
+        Character character;
+        auto moments = 0, singles = 0;
+        for (std::size_t i = 0; i < track.notes.size();)
+        {
+            auto end = i;
+            for (; end < track.notes.size() && track.notes[end].timeSec - track.notes[i].timeSec < kSameNoteSec; ++end)
+                character.pitch += track.tuningMidi[static_cast<std::size_t>(track.notes[end].stringIndex)] + track.notes[end].fret;
+            ++moments;
+            singles += end - i == 1;
+            i = end;
+        }
+        character.pitch /= static_cast<double>(track.notes.size());
+        character.singles = static_cast<double>(singles) / moments;
+        return character;
+    };
+
+    Track* lead = nullptr;
+    Track* rhythm = nullptr;
+    for (auto& track : song.tracks)
+    {
+        auto** kind = track.role == TrackRole::lead ? &lead : track.role == TrackRole::rhythm ? &rhythm : nullptr;
+        if (kind == nullptr)
+            continue;
+        if (*kind != nullptr)
+            return;
+        *kind = &track;
+    }
+    if (lead == nullptr || rhythm == nullptr || lead->notes.size() < kEnoughNotes || rhythm->notes.size() < kEnoughNotes)
+        return;
+
+    const auto filedAsLead = characterOf(*lead), filedAsRhythm = characterOf(*rhythm);
+    if (filedAsRhythm.pitch - filedAsLead.pitch < kHigherBy || filedAsRhythm.singles - filedAsLead.singles < kMoreSingles)
+        return;
+    std::swap(*lead, *rhythm); // keeps the lead first in the list
+    std::swap(lead->name, rhythm->name);
+    std::swap(lead->role, rhythm->role);
+}
+
 Track makeTrack(const RsSng& sng, const ArrangementInfo& info)
 {
     return TrackBuilder(sng, info).build();

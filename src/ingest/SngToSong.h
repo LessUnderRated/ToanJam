@@ -11,6 +11,10 @@ namespace toanjam::ingest
 void applyTiming(Song& song, const RsSng& sng);
 
 // The arrangement at its full difficulty.
+// Some charts file the strummed guitar as lead and the melody as rhythm. Swaps the two when the
+// notes leave no doubt; songs with several parts of either kind are left alone.
+void fixSwappedGuitars(Song& song);
+
 Track makeTrack(const RsSng& sng, const ArrangementInfo& info);
 
 } // namespace toanjam::ingest
