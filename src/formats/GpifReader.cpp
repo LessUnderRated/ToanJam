@@ -234,7 +234,14 @@ private:
             const auto* staves = element->getChildByName("Staves");
             if (staves == nullptr)
             {
+                // Guitar Pro 6 only shows a second staff in the name of the instrument.
+                const auto* instrument = element->getChildByName("Instrument");
                 addStaff(track, *element, *element);
+                if (instrument != nullptr && instrument->getStringAttribute("ref").endsWith("-gs"))
+                {
+                    track.name += " (2)";
+                    addStaff(track, *element, *element);
+                }
                 continue;
             }
             auto number = 0;
@@ -591,6 +598,8 @@ private:
             techniques |= Technique::fadeOut;
         if (const auto* legato = element.getChildByName("Legato"); legato != nullptr && legato->getStringAttribute("origin") == "true")
             techniques |= Technique::legato;
+        if (element.getChildByName("Ottavia") != nullptr)
+            warnings_.lost("octave marks (8va)");
         const auto tremolo = parseInts(childText(element, "Tremolo"), "/");
         beat.velocity = velocityFromName(childText(element, "Dynamic"));
 
@@ -649,6 +658,8 @@ private:
             note.techniques |= Technique::heavyAccent;
         if (accent & 0x08)
             note.techniques |= Technique::accent;
+        if (accent & 0x10)
+            warnings_.lost("tenuto");
         if (element.getChildByName("Vibrato") != nullptr)
             note.techniques |= Technique::vibrato;
         if (element.getChildByName("LetRing") != nullptr)

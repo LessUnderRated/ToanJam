@@ -569,30 +569,42 @@ private:
     // Writes a beat as one or more tied symbols, across bar lines where needed.
     void writeBeat(ScoreTrack& track, const Beat& beat, int start, int end) const
     {
-        auto isFirst = true;
-        while (start < end)
+        const auto length = static_cast<float>(end - start);
+        auto done = 0;
+        for (auto from = start; from < end;)
         {
-            const auto m = measureAt(start);
-            const auto measureEnd = starts_[m] + score_.measures[m].ticks();
-            const auto stop = std::min(end, measureEnd);
+            const auto m = measureAt(from);
+            const auto to = std::min(end, starts_[m] + score_.measures[m].ticks());
+            const auto offset = from - starts_[m];
             auto& voice = track.measures[m].voices[0];
-            const auto offset = start - starts_[m];
             appendRests(voice, voiceTicks(voice), offset - voiceTicks(voice));
-            for (const auto& duration : durationsFor(offset, stop - start))
+            for (const auto& duration : durationsFor(offset, to - from))
             {
-                auto part = beat;
-                part.duration = duration;
-                if (!isFirst)
-                    for (auto& note : part.notes)
-                    {
-                        const auto ringing = note.techniques & static_cast<std::uint32_t>(Technique::letRing);
-                        note = { note.stringIndex, note.fret, true, ringing, {}, {}, {}, {}, {} };
-                    }
-                voice.beats.push_back(std::move(part));
-                isFirst = false;
+                const auto next = done + duration.ticks();
+                voice.beats.push_back(partOf(beat, duration, static_cast<float>(done) / length, static_cast<float>(next) / length));
+                done = next;
             }
-            start = stop;
+            from = to;
         }
+    }
+
+    static Beat partOf(const Beat& beat, const Duration& duration, float from, float to)
+    {
+        auto part = beat;
+        part.duration = duration;
+        for (auto& note : part.notes)
+        {
+            note.bend = sliceCurve(note.bend, from, to);
+            note.tremoloBar = sliceCurve(note.tremoloBar, from, to);
+            if (from > 0.0f)
+            {
+                note.tied = true;
+                note.techniques &= static_cast<std::uint32_t>(Technique::letRing);
+            }
+            note.techniques &= ~(Technique::bend | Technique::tremoloBar);
+            flagDetails(note);
+        }
+        return part;
     }
 
     Warnings& warnings_;

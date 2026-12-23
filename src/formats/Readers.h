@@ -13,8 +13,11 @@ namespace toanjam::formats
 struct ImportSource
 {
     Bytes bytes;
-    juce::File file; // for paths relative to the file
+    juce::File file; // settles ambiguous content, and paths relative to the file
 };
+
+// importScore for content already in memory.
+ImportResult importFrom(const ImportSource& source);
 
 // Guitar Pro 3, 4 and 5.
 bool looksLikeGuitarPro(Bytes bytes);

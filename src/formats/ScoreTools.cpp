@@ -154,6 +154,32 @@ void flagDetails(ScoreNote& note)
         note.techniques |= Technique::tremoloPicking;
 }
 
+float curveLevel(const std::vector<CurvePoint>& curve, float position)
+{
+    const auto after = std::find_if(curve.begin(), curve.end(), [=](const CurvePoint& p) { return p.position > position; });
+    if (after == curve.end())
+        return curve.back().semitones;
+    if (after == curve.begin())
+        return after->semitones;
+    const auto& before = *(after - 1);
+    return before.semitones
+           + (after->semitones - before.semitones) * (position - before.position) / (after->position - before.position);
+}
+
+std::vector<CurvePoint> sliceCurve(const std::vector<CurvePoint>& curve, float from, float to)
+{
+    if (curve.empty() || to <= from)
+        return {};
+    std::vector<CurvePoint> slice { { 0.0f, curveLevel(curve, from) } };
+    for (const auto& point : curve)
+        if (point.position > from && point.position < to)
+            slice.push_back({ (point.position - from) / (to - from), point.semitones });
+    slice.push_back({ 1.0f, curveLevel(curve, to) });
+    if (std::all_of(slice.begin(), slice.end(), [](const CurvePoint& p) { return p.semitones == 0.0f; }))
+        slice.clear();
+    return slice;
+}
+
 void moveHammersToTargets(ScoreTrack& track)
 {
     struct Previous

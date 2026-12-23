@@ -150,19 +150,13 @@ juce::String scoreFilePatterns(bool writable)
     return patterns.joinIntoString(";");
 }
 
-ImportResult importScore(const juce::File& file)
+ImportResult formats::importFrom(const ImportSource& source)
 {
     ImportResult result;
     try
     {
-        juce::MemoryBlock content;
-        if (file.getSize() > static_cast<juce::int64>(kMaxFileBytes))
-            throw FormatError("The file is too large");
-        if (!file.existsAsFile() || !file.loadFileAsData(content))
-            throw FormatError("The file could not be opened");
-
         Warnings warnings;
-        auto score = readAny({ asBytes(content), file }, result.extras, warnings);
+        auto score = readAny(source, result.extras, warnings);
         tidyScore(score, warnings);
         reportUnevenMeasures(score, warnings);
         result.warnings = warnings.messages();
@@ -176,6 +170,19 @@ ImportResult importScore(const juce::File& file)
     {
         result.error = "The file is damaged or incomplete";
     }
+    return result;
+}
+
+ImportResult importScore(const juce::File& file)
+{
+    ImportResult result;
+    juce::MemoryBlock content;
+    if (file.getSize() > static_cast<juce::int64>(kMaxFileBytes))
+        result.error = "The file is too large";
+    else if (!file.existsAsFile() || !file.loadFileAsData(content))
+        result.error = "The file could not be opened";
+    else
+        result = importFrom({ asBytes(content), file });
     return result;
 }
 

@@ -14,6 +14,11 @@ int dynamicOf(int velocity);
 // Sets the technique bits implied by the typed fields (bend, slide, harmonic, ...).
 void flagDetails(ScoreNote& note);
 
+float curveLevel(const std::vector<CurvePoint>& curve, float position); // the curve must not be empty
+
+// The part of a bend or tremolo bar curve between two positions, for notes split by a tie.
+std::vector<CurvePoint> sliceCurve(const std::vector<CurvePoint>& curve, float from, float to);
+
 // Tab programs flag the note a hammer-on or pull-off starts from, a Score the note it lands
 // on. Readers mark the first with Technique::hammerOn and convert once a track is complete.
 void moveHammersToTargets(ScoreTrack& track);

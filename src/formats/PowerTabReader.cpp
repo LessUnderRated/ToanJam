@@ -669,7 +669,7 @@ private:
         if (part == kSlashes)
             measure.voices[0] = readSlashes(track, itemsIn(system.slashes, span), span.system);
         else if (isStaff)
-            for (std::size_t v = 0; v < 2; ++v)
+            for (const auto v : { 1u, 0u }) // the first voice last, as chord names go by its positions
                 measure.voices[v] = readVoice(track, itemsIn(system.staves[static_cast<std::size_t>(part)].voices[v], span),
                                               { span.system, part });
 
@@ -787,6 +787,8 @@ private:
             else
                 warnings_.lost("pull-offs to nowhere");
         }
+        if (raw.flags & 0xf00)
+            warnings_.lost("octave marks (8va)");
         if (raw.flags & 0x40)
             note.harmonic = HarmonicType::natural;
         if (raw.flags & 0x80)
@@ -965,6 +967,11 @@ private:
         {
             const auto at = std::lower_bound(beatPositions_.begin(), beatPositions_.end(), it->first) - beatPositions_.begin();
             auto& beat = beats[std::min(static_cast<std::size_t>(at), beats.size() - 1)];
+            if (beat.chord)
+            {
+                warnings_.lost("chord changes during a held note");
+                continue;
+            }
             ScoreChord chord;
             chord.name = chordName(it->second);
             if (const auto diagram = source_.diagrams.find(it->second); diagram != source_.diagrams.end())

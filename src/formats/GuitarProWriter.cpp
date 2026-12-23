@@ -343,11 +343,23 @@ private:
 
         std::vector<Beat> beats;
         for (const auto& beat : voice.beats)
-            for (auto part = 0; const auto& duration : supportedDurations(beat.duration))
+        {
+            const auto durations = supportedDurations(beat.duration);
+            const auto length = std::max(1.0f, static_cast<float>(beat.duration.ticks()));
+            auto from = 0.0f;
+            for (std::size_t i = 0; i < durations.size(); ++i)
             {
-                beats.push_back(part++ == 0 ? beat : continuationOf(beat));
-                beats.back().duration = duration;
+                const auto to = i + 1 == durations.size() ? 1.0f : from + static_cast<float>(durations[i].ticks()) / length;
+                beats.push_back(i == 0 ? beat : continuationOf(beat));
+                beats.back().duration = durations[i];
+                for (std::size_t n = 0; n < beat.notes.size() && durations.size() > 1; ++n)
+                {
+                    beats.back().notes[n].bend = sliceCurve(beat.notes[n].bend, from, to);
+                    beats.back().notes[n].tremoloBar = sliceCurve(beat.notes[n].tremoloBar, from, to);
+                }
+                from = to;
             }
+        }
         writeInt(static_cast<int>(beats.size()));
         for (std::size_t i = 0; i < beats.size(); ++i)
             writeBeat(track, beats[i], i == 0 ? tempo : 0);
@@ -533,7 +545,7 @@ private:
                   | (note.leftHandFinger >= 0 ? 0x80 : 0));
         writeByte(note.tied ? 2 : has(Technique::mute) ? 3 : 1);
         writeByte(dynamicOf(velocity));
-        writeByte(note.tied ? 0 : std::min(note.fret, 99));
+        writeByte(std::min(note.fret, 99));
         if (note.leftHandFinger >= 0)
         {
             writeByte(note.leftHandFinger);

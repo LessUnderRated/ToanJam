@@ -54,7 +54,7 @@ void addPitch(Xml& parent, const char* step, const char* alter, const char* octa
     add(parent, octave, pitch / 12 - 1);
 }
 
-juce::String percent(float fraction) { return juce::String(juce::roundToInt(fraction * 100.0f)); }
+juce::String percent(float fraction) { return juce::String(fraction * 100.0f, 2); }
 
 // Number of the note a tie, hammer-on or slide leads to, per string of a voice.
 struct NoteLinks
@@ -111,7 +111,7 @@ public:
                     for (const auto& beat : voice.beats)
                         for (const auto& note : beat.notes)
                             keys.insert(note.fret);
-        else
+        if (keys.empty())
             keys.insert(-1);
         for (const auto key : keys)
         {
@@ -373,12 +373,10 @@ private:
             step.setAttribute("text", "");
         add(harmony, "kind", juce::String("other")).setAttribute("text", rest);
 
-        if (chord.frets.empty())
-            return;
         const auto strings = static_cast<int>(chord.frets.size());
-        auto highest = 0;
-        for (const auto fret : chord.frets)
-            highest = std::max(highest, fret);
+        const auto highest = chord.frets.empty() ? -1 : *std::max_element(chord.frets.begin(), chord.frets.end());
+        if (highest < 0)
+            return; // a name without a diagram
         auto& frame = add(harmony, "frame");
         add(frame, "frame-strings", strings);
         add(frame, "frame-frets", std::max(4, highest - chord.baseFret + 1));

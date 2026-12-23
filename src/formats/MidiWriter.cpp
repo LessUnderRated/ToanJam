@@ -255,14 +255,7 @@ private:
         for (auto tick = sound.start; tick < sound.end; tick += kWheelStep)
         {
             const auto position = static_cast<float>(tick - sound.start) / static_cast<float>(sound.end - sound.start);
-            const auto after = std::find_if(curve.begin(), curve.end(), [=](const CurvePoint& p) { return p.position > position; });
-            auto level = after == curve.end() ? curve.back().semitones : after->semitones;
-            if (after != curve.end() && after != curve.begin())
-            {
-                const auto& before = *(after - 1);
-                level = before.semitones
-                        + (after->semitones - before.semitones) * (position - before.position) / (after->position - before.position);
-            }
+            const auto level = curveLevel(curve, position);
             if (level != last)
                 addWheel(level, tick);
             last = level;

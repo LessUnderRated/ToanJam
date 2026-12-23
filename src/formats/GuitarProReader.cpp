@@ -381,8 +381,14 @@ private:
             if ((played & (1 << bit)) != 0 && fromHighest < strings)
                 readNote(beat, strings - 1 - fromHighest, effects);
         }
-        if (version_ >= 500 && (in_.readU16LE() & 0x0800))
-            in_.skip(1);
+        if (version_ >= 500)
+        {
+            const auto display = in_.readU16LE();
+            if (display & 0x0800)
+                in_.skip(1); // beaming
+            if (display & 0x0170)
+                warnings_.lost("octave marks (8va)");
+        }
         if (beat.notes.empty() && !effects.tremoloBar.empty())
             warnings_.lost("tremolo bar on rests");
 
