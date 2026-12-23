@@ -8,6 +8,7 @@
 #include "app/BottomDock.h"
 #include "app/Commands.h"
 #include "app/HeaderBar.h"
+#include "app/PluginSession.h"
 #include "app/RecordingSession.h"
 #include "app/SongFiles.h"
 #include "app/Theme.h"
@@ -83,6 +84,7 @@ private:
     void toggleTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makeTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makePreferences();
+    void showPluginPreferences();
     bool isToolShowing(juce::CommandID command) const;
     void setDarkTheme(bool dark);
     void insertChord(const ScoreChord& chord);
@@ -90,6 +92,7 @@ private:
     AppSettings& settings_;
     Theme theme_;
     SongDocument document_;
+    PluginSession plugins_; // outlives the engine that runs its chain
     TransportEngine transport_;
     juce::ApplicationCommandManager commands_;
     juce::TooltipWindow tooltips_ { this, 600 };
