@@ -46,6 +46,19 @@ juce::String pitchName(int midi)
     return juce::MidiMessage::getMidiNoteName(midi, true, true, 4);
 }
 
+juce::String tuningText(const ScoreTrack& track)
+{
+    if (track.percussion)
+        return "Drums";
+    juce::StringArray names;
+    for (const auto midi : track.tuningMidi)
+        names.add(juce::MidiMessage::getMidiNoteName(midi, true, false, 4));
+    auto text = names.joinIntoString(" ");
+    if (track.capo > 0)
+        text << ", capo " << track.capo;
+    return text;
+}
+
 int bottomLineStep(Clef clef)
 {
     const auto step = [](int octave, int letter) { return (octave + 1) * 7 + letter; };

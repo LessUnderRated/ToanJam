@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "scoreview/BendCurve.h"
+#include "scoreview/Dynamics.h"
 #include "scoreview/MusicFont.h"
 #include "scoreview/ScoreStyle.h"
 
@@ -43,11 +44,6 @@ juce::String endingText(std::uint32_t passes)
 juce::String tempoText(double bpm)
 {
     return std::abs(bpm - std::round(bpm)) < 0.1 ? juce::String(juce::roundToInt(bpm)) : juce::String(bpm, 1);
-}
-
-int dynamicLevel(int velocity)
-{
-    return juce::jlimit(0, 7, (velocity - 7) / 16);
 }
 
 class MarkEngraver

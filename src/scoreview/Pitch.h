@@ -21,6 +21,7 @@ int writtenPitch(const ScoreTrack& track, const ScoreNote& note);
 SpelledPitch spellPitch(int midi, int keySignature);
 int keyAlteration(int letter, int keySignature);
 juce::String pitchName(int midi); // sharps, middle C = C4
+juce::String tuningText(const ScoreTrack& track); // "E A D G B E, capo 2"
 
 int bottomLineStep(Clef clef);
 

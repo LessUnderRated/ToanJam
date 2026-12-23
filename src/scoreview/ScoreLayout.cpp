@@ -113,6 +113,23 @@ juce::Rectangle<float> ScoreLayout::measureArea(int measure) const
     return { slot->x, system.y, slot->width, system.height };
 }
 
+juce::Rectangle<float> ScoreLayout::tickArea(int measure, int fromTick, int toTick) const
+{
+    const auto* slot = measureSlot(measure);
+    if (slot == nullptr)
+        return {};
+    // Left edge of the onset at or after the tick, so an area always covers whole onsets.
+    const auto edge = [&](int tick)
+    {
+        for (const auto& column : slot->columns)
+            if (column.tick >= tick - 2)
+                return column.left;
+        return slot->x + slot->width;
+    };
+    const auto left = fromTick <= 0 ? slot->x : edge(fromTick);
+    return measureArea(measure).withLeft(left).withRight(juce::jmax(left, edge(toTick)));
+}
+
 juce::Rectangle<float> ScoreLayout::stringArea(int measure, int voice, int beat, int stringIndex) const
 {
     const auto* slot = slotOf(measureSlot(measure), voice, beat);

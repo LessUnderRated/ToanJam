@@ -136,6 +136,7 @@ struct ScoreLayout
     juce::Rectangle<float> beatArea(int measure, int voice, int beat) const;
     juce::Rectangle<float> columnArea(ScorePosition position) const;
     juce::Rectangle<float> measureArea(int measure) const;
+    juce::Rectangle<float> tickArea(int measure, int fromTick, int toTick) const;
     // Where the fret number of a string sits, or would sit, in a beat.
     juce::Rectangle<float> stringArea(int measure, int voice, int beat, int stringIndex) const;
 };
