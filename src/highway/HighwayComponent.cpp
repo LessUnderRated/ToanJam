@@ -143,9 +143,12 @@ void HighwayComponent::renderOpenGL()
 
     const auto& track = shared.song->track;
     const highway::SceneLayout layout(track.stringCount, track.fretCount, shared.settings);
-    const auto target = highway::viewFor(track.framingAt(frame.playheadSec), layout,
-                                         static_cast<float>(frame.width) / static_cast<float>(frame.height));
-    frame.view = cameraRig_.follow(target, now - lastFrameSec_);
+    const auto view = highway::viewAt(track, layout, shared.settings, frame.playheadSec,
+                                      static_cast<float>(frame.width) / static_cast<float>(frame.height));
+    if (shared.settings.camera == HighwayCamera::still || shared.song != framedSong_)
+        cameraRig_.jumpTo(view);
+    framedSong_ = shared.song;
+    frame.view = cameraRig_.follow(view, now - lastFrameSec_);
     lastFrameSec_ = now;
 
     scene_->build(*shared.song, shared.settings, frame);

@@ -23,21 +23,15 @@ out vec4 result;
 uniform float aspect;
 uniform float shift; // sideways position of the camera
 uniform float time;
+uniform vec3 sky;
+uniform vec3 skyGlow;
+uniform float starlight;
 
 float hash(vec2 p)
 {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
-}
-
-float noise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
 float stars(vec2 p, float density)
@@ -54,15 +48,14 @@ float stars(vec2 p, float density)
 void main()
 {
     vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-    float depth = length((p - vec2(0.0, 0.62)) * vec2(0.62, 1.0));
-    vec3 colour = mix(vec3(0.0052, 0.0118, 0.0285), vec3(0.0008, 0.0010, 0.0024), smoothstep(0.0, 0.95, depth));
-
-    vec2 far = p + vec2(shift * 0.004, 0.0);
-    float cloud = noise(far * 2.3 + 11.0) * 0.6 + noise(far * 5.1 + 3.0) * 0.4;
-    colour += vec3(0.0055, 0.0035, 0.0125) * smoothstep(0.45, 0.95, cloud) * smoothstep(1.0, 0.1, depth);
-
-    float light = stars(far * 17.0, 0.16) * 0.10 + stars((p + vec2(shift * 0.008, 0.0)) * 9.0 + 50.0, 0.13) * 0.28;
-    result = vec4(colour + vec3(0.75, 0.86, 1.0) * light, 1.0);
+    vec3 colour = mix(skyGlow, sky, smoothstep(0.0, 0.9, length((p - vec2(0.0, 0.36)) * vec2(0.5, 1.0))));
+    if (starlight > 0.0)
+    {
+        float light = stars((p + vec2(shift * 0.004, 0.0)) * 19.0, 0.20) * 0.09
+                    + stars((p + vec2(shift * 0.008, 0.0)) * 10.0 + 50.0, 0.12) * 0.20;
+        colour += vec3(0.62, 0.80, 1.0) * light * starlight;
+    }
+    result = vec4(colour, 1.0);
 }
 )";
 
@@ -185,6 +178,13 @@ void main()
         c *= ink;
         result = vec4(c * a, a * cover * (1.0 - kind.w));
         return;
+    }
+    else if (shape == 7)
+    {
+        vec2 q = abs(vec2(uv.x * p, uv.y)) - vec2(p, 1.0) + 0.55;
+        float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.55;
+        float w = 0.75 * fwidth(edge);
+        a *= (1.0 - smoothstep(-w, w, edge)) * smoothstep(-kind.z - w, -kind.z + w, edge);
     }
     else
     {

@@ -19,7 +19,8 @@ enum class Shape
     ring,   // p = radius, q = thickness, both 0-1
     disc,
     glyph,  // p = outline 0-1
-    string  // round metal rod across u; p = how brightly it rings
+    string, // round metal rod across u; p = how brightly it rings
+    frame   // outline with rounded corners; p = width over height, q = thickness, 1 = half the height
 };
 
 struct FlatVertex
@@ -120,8 +121,18 @@ Outline roundedBox(float halfWidth, float halfHeight, float corner);
 Outline diamond(float halfWidth, float halfHeight, float corner);
 Outline pointedBar(float halfWidth, float halfHeight, float point); // ends taper to a point
 
+struct SolidLook
+{
+    Ink ink;
+    float glow = 0.0f;
+    float bevel = 0.045f;
+    float tilt = 0.0f; // radians, leaning the top away from the player
+};
+
 // Appends the outline pushed through halfDepth both ways, with bevelled front and back edges.
-void addSolid(Mesh<SolidVertex>& mesh, const Outline& outline, Vec3 centre, float halfDepth, float bevel, Ink ink,
-              float glow);
+void addSolid(Mesh<SolidVertex>& mesh, const Outline& outline, Vec3 centre, float halfDepth, const SolidLook& look);
+// The same with the middle left open; border is the width of what remains.
+void addOpenFrame(Mesh<SolidVertex>& mesh, const Outline& outline, float border, Vec3 centre, float halfDepth,
+                  const SolidLook& look);
 
 } // namespace toanjam::highway

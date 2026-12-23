@@ -22,9 +22,8 @@ enum class Mark : juce::juce_wchar
     tremolo,
     harmonic,
     pinchHarmonic,
-    bend,
-    slideUp,
-    slideDown,
+    arrowUp,
+    arrowDown,
     staccato,
     end
 };

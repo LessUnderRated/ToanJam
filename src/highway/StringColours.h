@@ -16,7 +16,6 @@ int stringSlot(int stringIndex, int stringCount, bool bass);
 
 namespace ink
 {
-inline const Ink structure { 0.055f, 0.20f, 0.27f };  // grid, wires, measure posts
 inline const Ink white { 0.86f, 0.90f, 0.96f };
 inline const Ink silver { 0.42f, 0.47f, 0.55f };
 inline const Ink gold { 1.0f, 0.62f, 0.17f };         // chord names, sections

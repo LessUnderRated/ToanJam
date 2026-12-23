@@ -250,6 +250,10 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float 
     use(background);
     glUniform1f(uniform("aspect"), static_cast<float>(frame.width) / static_cast<float>(frame.height));
     glUniform1f(uniform("shift"), scene.camera().eye().x);
+    const auto& style = scene.style();
+    glUniform3f(uniform("sky"), style.sky.r, style.sky.g, style.sky.b);
+    glUniform3f(uniform("skyGlow"), style.skyGlow.r, style.skyGlow.g, style.skyGlow.b);
+    glUniform1f(uniform("starlight"), style.stars);
     glUniform1f(uniform("time"), static_cast<float>(std::fmod(frame.playheadSec, 1000.0)));
     drawScreen();
 
@@ -284,6 +288,7 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float 
     drawFlat(scene.world());
 
     glDisable(GL_DEPTH_TEST);
+    drawFlat(scene.labels());
     const auto aspect = static_cast<float>(frame.width) / static_cast<float>(frame.height);
     const float overlay[] = { 2.0f / aspect, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f,
                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };

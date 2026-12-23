@@ -7,12 +7,13 @@ namespace
 {
 constexpr float kOverhang = 0.75f; // how far the strings run past the nut and the last fret
 
+// What a string is doing at this moment.
 struct Ringing
 {
     float level = 0.0f; // 0-1
-    float fret = 0.0f;
-    float bend = 0.0f;
     float ageSec = 0.0f;
+    bool open = true;
+    Vec3 finger; // where it is held down, pushed out of its place by a bend
 };
 
 Ringing ringingOn(const SceneContext& c, int stringIndex)
@@ -35,7 +36,9 @@ Ringing ringingOn(const SceneContext& c, int stringIndex)
         if (level > 0.0f)
         {
             const auto when = std::min(c.now(), note.endSec);
-            result = { level, c.track.fretAt(note, when), c.track.bendAt(note, when), static_cast<float>(age) };
+            auto finger = c.soundingPoint(note, when);
+            finger.y = lerp(c.noteY(note), finger.y, smoothstep(0.55f, 1.0f, fade)); // let go of a bent string
+            result = { level, static_cast<float>(age), note.fret == 0, finger };
         }
     }
     return result;
@@ -45,57 +48,43 @@ void drawString(const SceneContext& c, int s, FlatPainter& world)
 {
     const auto& layout = c.layout;
     const auto index = static_cast<std::size_t>(s);
-    const auto ink = c.track.percussion ? ink::silver : stringInk(c.track.slots[index], c.settings.colourBlindPalette);
-    const auto brightness = c.settings.stringBrightness;
-    const auto y = layout.stringY(s);
+    const auto ink = (c.track.percussion ? ink::silver : stringInk(c.track.slots[index], c.settings.colourBlindPalette))
+                         .lit(c.settings.stringBrightness);
     const auto width = 0.026f + 0.00098f * c.track.gauges[index];
-    const auto ringing = ringingOn(c, s);
+    const auto y = layout.stringY(s);
+    const Vec3 nut { layout.wireX(0.0f), y, 0.0f };
+    const Vec3 behindNut { nut.x - kOverhang * layout.towardsBridge(), y, 0.0f };
+    const Vec3 bridge { layout.wireX(static_cast<float>(layout.fretCount())) + kOverhang * layout.towardsBridge(), y, 0.0f };
+    const auto rod = [&](Vec3 a, Vec3 b, float ring) { world.line(a, b, width, ink, ink, { Shape::string, ring }); };
 
-    const auto start = layout.wireX(0.0f) - kOverhang * layout.towardsBridge();
-    const auto end = layout.wireX(static_cast<float>(layout.fretCount())) + kOverhang * layout.towardsBridge();
-    const auto rod = [&](Vec3 a, Vec3 b, float ring)
-    { world.line(a, b, width, ink.lit(brightness), ink.lit(brightness), { Shape::string, ring }); };
+    const auto ringing = ringingOn(c, s);
     if (ringing.level <= 0.0f)
     {
-        rod({ start, y, 0.0f }, { end, y, 0.0f }, 0.0f);
+        rod(behindNut, bridge, 0.0f);
         return;
     }
 
-    // From the finger to the bridge the string swings; behind the finger it stays quiet.
-    const auto shift = c.bendShift(ringing.bend);
-    const Vec3 finger { ringing.fret > 0.0f ? layout.fretX(ringing.fret) + shift.x : layout.wireX(0.0f), y + shift.y, 0.0f };
-    rod({ start, y, 0.0f }, finger, 0.12f * ringing.level);
+    // A pushed string runs straight from the nut to the finger and straight on to the bridge.
+    // Only the part beyond the finger swings.
+    rod(behindNut, nut, 0.0f);
+    const auto finger = ringing.open ? nut : ringing.finger;
+    if (!ringing.open)
+        rod(nut, finger, 0.12f * ringing.level);
 
     constexpr int kParts = 16;
-    const auto swing = 0.075f * ringing.level;
+    const auto swing = 0.07f * ringing.level;
     const auto phase = std::cos(ringing.ageSec * 74.0f);
     const auto pointAt = [&](int i, float side)
     {
         const auto t = static_cast<float>(i) / kParts;
-        return Vec3 { lerp(finger.x, end, t),
-                      lerp(finger.y, y, t) + swing * side * std::sin(juce::MathConstants<float>::pi * std::sqrt(t)), 0.0f };
+        return finger + (bridge - finger) * t
+             + Vec3 { 0.0f, swing * side * std::sin(juce::MathConstants<float>::pi * std::sqrt(t)), 0.0f };
     };
     world.beginStrip({ Shape::line, 0.35f, 0.0f, 1.0f });
     for (int i = 0; i <= kParts; ++i)
-        world.stripPoint(pointAt(i, 1.0f), pointAt(i, -1.0f), 0.0f, ink.lit(1.3f).withAlpha(0.35f * ringing.level));
+        world.stripPoint(pointAt(i, 1.0f), pointAt(i, -1.0f), 0.0f, ink.withAlpha(0.35f * ringing.level));
     for (int i = 0; i < kParts; ++i)
-        rod(pointAt(i, phase), pointAt(i + 1, phase),
-            ringing.level * lerp(1.7f, 0.6f, static_cast<float>(i) / kParts));
-}
-
-// The colour a fret number takes on as the next note there arrives, white when none is close.
-Ink numberInk(const SceneContext& c, int fret)
-{
-    constexpr double kNoticeSec = 0.5;
-    const auto& onsets = c.track.onsets;
-    for (auto onset = firstAtOrAfter(onsets, c.now() - 0.1); onset != onsets.end() && onset->timeSec < c.now() + kNoticeSec; ++onset)
-        for (int i = 0; i < onset->noteCount; ++i)
-            if (const auto& note = c.track.notes[static_cast<std::size_t>(onset->firstNote + i)]; note.fret == fret)
-            {
-                const auto near = saturate(1.0f - static_cast<float>((note.startSec - c.now()) / kNoticeSec));
-                return ink::white.mixed(c.noteInk(note).lit(1.5f), near);
-            }
-    return ink::white;
+        rod(pointAt(i, phase), pointAt(i + 1, phase), ringing.level * lerp(1.5f, 0.6f, static_cast<float>(i) / kParts));
 }
 
 int inlayDots(int fret)
@@ -113,26 +102,30 @@ void drawFretboard(const SceneContext& c, Mesh<SolidVertex>& solids, FlatPainter
     const auto end = layout.wireX(static_cast<float>(last));
     const auto bottom = layout.bottomY();
     const auto top = layout.topY();
-    const auto hand = c.track.handAt(c.now() + 0.05);
-    const auto inHand = [&](int fret) { return !c.track.hand.empty() && fret >= hand.fret && fret < hand.fret + hand.width; };
+    const auto [laneLeft, laneRight] = c.laneAt(c.now());
+    // 1 for a fret under the hand, 0 for one outside, in between while the hand moves over.
+    const auto underHand = [&, left = laneLeft, right = laneRight](int fret)
+    {
+        const auto x = layout.fretX(static_cast<float>(fret));
+        const auto half = layout.cellWidth(fret) * 0.5f;
+        return saturate((x - left + half) / (2.0f * half)) * saturate((right - x + half) / (2.0f * half));
+    };
 
     const Fill cover { Shape::line, 0.0f };
     const Fill light { Shape::line, 0.0f, 0.0f, 1.0f };
     world.quad({ nut, bottom, 0.0f }, { end, bottom, 0.0f }, { end, top, 0.0f }, { nut, top, 0.0f },
                ink::board.lit(1.5f).withAlpha(0.34f), cover);
     if (!c.track.hand.empty())
-    {
-        const auto [left, right] = c.laneEdges(hand.fret, hand.width);
-        world.quad({ left, bottom, 0.0f }, { right, bottom, 0.0f }, { right, top, 0.0f }, { left, top, 0.0f },
-                   Ink { 0.05f, 0.16f, 0.25f, 0.30f }, light);
-    }
+        world.quad({ laneLeft, bottom, 0.0f }, { laneRight, bottom, 0.0f }, { laneRight, top, 0.0f }, { laneLeft, top, 0.0f },
+                   c.style.lane.faded(0.8f), light);
 
     const auto dotOffset = layout.stringCount() % 2 == 0 ? 0.0f : layout.stringSpacing() * 0.5f;
     for (int fret = 1; fret <= last; ++fret)
     {
         const auto x = layout.wireX(static_cast<float>(fret));
-        const auto bright = inHand(fret) || inHand(fret + 1);
-        world.line({ x, bottom, 0.0f }, { x, top, 0.0f }, 0.05f, ink::silver.withAlpha(bright ? 0.95f : 0.45f));
+        const auto held = c.track.percussion ? 1.0f : underHand(fret);
+        const auto bright = std::max(held, fret < last ? underHand(fret + 1) : 0.0f);
+        world.line({ x, bottom, 0.0f }, { x, top, 0.0f }, 0.045f, ink::silver.withAlpha(lerp(0.32f, 0.85f, bright)));
 
         const auto dots = c.track.percussion ? 0 : inlayDots(fret);
         for (int dot = 0; dot < dots; ++dot)
@@ -142,19 +135,13 @@ void drawFretboard(const SceneContext& c, Mesh<SolidVertex>& solids, FlatPainter
                          0.10f, ink::white.withAlpha(0.62f), { Shape::disc });
         }
 
-        const auto held = c.track.percussion || inHand(fret);
-        if (held || inlayDots(fret) > 0)
-        {
-            const auto text = c.track.percussion ? juce::String(drumLaneName(fret)) : juce::String(fret);
-            const auto height = std::min(held ? 0.36f : 0.27f, 0.8f * layout.cellWidth(fret) / world.textWidth(text));
-            world.text(text, { layout.fretX(static_cast<float>(fret)), 0.10f, -0.12f }, { 1.0f, 0.0f, 0.0f },
-                       normalised({ 0.0f, 1.0f, 0.4f }), height, Align::centre,
-                       numberInk(c, fret).withAlpha((held ? 1.0f : 0.4f) * c.settings.numberOpacity), 0.8f);
-        }
     }
 
+    SolidLook bone;
+    bone.ink = ink::white;
+    bone.glow = 0.12f;
     addSolid(solids, roundedBox(0.075f, (top - bottom) * 0.5f, 0.03f),
-             { nut - 0.05f * layout.towardsBridge(), (top + bottom) * 0.5f, 0.0f }, 0.09f, 0.03f, ink::white, 0.12f);
+             { nut - 0.05f * layout.towardsBridge(), (top + bottom) * 0.5f, 0.0f }, 0.09f, bone);
 
     for (int s = 0; s < layout.stringCount(); ++s)
         drawString(c, s, world);

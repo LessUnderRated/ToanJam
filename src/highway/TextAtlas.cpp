@@ -67,24 +67,8 @@ juce::Path markPath(Mark mark)
             p.addQuadrilateral(0.6f, -0.27f, 0.32f, -0.5f, 0.6f, -0.73f, 0.88f, -0.5f);
             break;
         case Mark::pinchHarmonic: p.addQuadrilateral(0.6f, 0.0f, 1.2f, -0.5f, 0.6f, -1.0f, 0.0f, -0.5f); break;
-        case Mark::bend:
-        {
-            juce::Path curve;
-            curve.startNewSubPath(0.0f, -0.08f);
-            curve.quadraticTo(0.55f, -0.08f, 0.55f, -0.62f);
-            p = stroked(curve, 0.16f);
-            p.addTriangle(0.25f, -0.58f, 0.85f, -0.58f, 0.55f, -1.05f);
-            break;
-        }
-        case Mark::slideUp:
-        case Mark::slideDown:
-        {
-            const auto up = mark == Mark::slideUp;
-            p.startNewSubPath(up ? 0.0f : 0.75f, -0.92f);
-            p.lineTo(up ? 0.55f : 0.2f, -0.5f);
-            p.lineTo(up ? 0.0f : 0.75f, -0.08f);
-            return stroked(p, 0.24f);
-        }
+        case Mark::arrowUp: p.addTriangle(0.0f, -0.1f, 0.8f, -0.1f, 0.4f, -1.0f); break;
+        case Mark::arrowDown: p.addTriangle(0.0f, -0.9f, 0.8f, -0.9f, 0.4f, 0.0f); break;
         case Mark::staccato: p.addEllipse(0.0f, -0.65f, 0.4f, 0.4f); break;
         case Mark::end: break;
     }

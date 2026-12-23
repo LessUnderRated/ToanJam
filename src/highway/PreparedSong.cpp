@@ -17,7 +17,7 @@ constexpr int kMaxStrings = 8;
 constexpr int kMaxFret = 36;
 constexpr int kDrumLanes = 8;
 constexpr double kChordWindowSec = 0.008; // notes this close were struck together
-constexpr double kRepeatSec = 2.0;        // a repeated chord is drawn in full again after this
+constexpr double kRepeatSec = 4.0;        // after a longer pause a chord is drawn in full again
 
 int drumLane(int key)
 {
@@ -64,6 +64,7 @@ void prepareStrings(PreparedTrack& out, const Track& track)
     for (const auto& note : track.notes)
         count = std::max(count, note.stringIndex + 1);
     out.stringCount = std::clamp(count, 1, kMaxStrings);
+    out.firstPushed = bass || out.stringCount < 6 ? (out.stringCount + 1) / 2 : out.stringCount - 4;
 
     for (int s = 0; s < out.stringCount; ++s)
     {
@@ -106,6 +107,22 @@ void appendBends(PreparedTrack& out, PreparedNote& note, const Note& source)
         out.bends.insert(begin, BendPoint { note.startSec, 0.0f });
     }
     note.bendCount = static_cast<int>(out.bends.size()) - note.firstBend;
+
+    note.firstBendMark = static_cast<int>(out.bendMarks.size());
+    const auto curve = std::vector<BendPoint>(out.bends.begin() + note.firstBend, out.bends.end());
+    constexpr float kLeast = 0.2f;
+    for (std::size_t i = 0; i < curve.size(); ++i)
+    {
+        const auto before = i > 0 ? curve[i - 1].step : 0.0f;
+        const auto after = i + 1 < curve.size() ? curve[i + 1].step : curve[i].step;
+        const auto here = curve[i].step;
+        const auto stops = std::abs(after - here) < kLeast || (after > here) != (here > before);
+        if (std::abs(here - before) < kLeast || !stops)
+            continue;
+        const auto down = std::abs(here) < std::abs(before);
+        out.bendMarks.push_back({ curve[i].timeSec, down ? before : here, down });
+    }
+    note.bendMarkCount = static_cast<int>(out.bendMarks.size()) - note.firstBendMark;
 }
 
 void prepareNotes(PreparedTrack& out, const Track& track)
@@ -172,8 +189,10 @@ void prepareNotes(PreparedTrack& out, const Track& track)
         auto& previous = previousOnString[static_cast<std::size_t>(note.stringIndex)];
         if (previous >= 0)
         {
-            const auto& before = out.notes[static_cast<std::size_t>(previous)];
+            auto& before = out.notes[static_cast<std::size_t>(previous)];
             note.continues = before.has(Technique::linkNext) && note.startSec - before.endSec < 0.05;
+            if (before.fret == note.fret)
+                before.roomSec = note.roomSec = note.startSec - before.startSec;
         }
         previous = static_cast<int>(out.notes.size());
         out.notes.push_back(note);
@@ -202,9 +221,9 @@ bool sameShape(const PreparedTrack& track, const Onset& a, const Onset& b)
 void prepareOnsets(PreparedTrack& out, const Track& track)
 {
     constexpr auto kNeedsFullShape = Technique::slide | Technique::bend | Technique::harmonic | Technique::vibrato
-        | Technique::tremoloPicking | Technique::accent | Technique::heavyAccent;
+        | Technique::tremoloPicking;
 
-    int fullShape = -1; // last chord drawn in full with nothing but its repeats since
+    int lastChord = -1; // with nothing but dead strums since
     auto lastPalmMute = -1.0e9;
     for (std::size_t i = 0; i < out.notes.size();)
     {
@@ -226,21 +245,19 @@ void prepareOnsets(PreparedTrack& out, const Track& track)
         }
 
         onset.chord = onset.noteCount > 1 && !out.percussion;
-        if (onset.chord)
+        if (onset.chord && !onset.muted)
         {
-            const auto* full = fullShape >= 0 ? &out.onsets[static_cast<std::size_t>(fullShape)] : nullptr;
-            onset.repeat = full != nullptr && !onset.muted && (techniques & kNeedsFullShape) == 0
-                && onset.timeSec - full->timeSec < kRepeatSec && sameShape(out, *full, onset);
-            if (!onset.repeat && !onset.muted)
-            {
-                fullShape = static_cast<int>(out.onsets.size());
-                if (chordId >= 0 && static_cast<std::size_t>(chordId) < track.chordTemplates.size())
-                    onset.name = track.chordTemplates[static_cast<std::size_t>(chordId)].name;
-            }
+            const auto* before = lastChord >= 0 ? &out.onsets[static_cast<std::size_t>(lastChord)] : nullptr;
+            onset.repeat = before != nullptr && (techniques & kNeedsFullShape) == 0
+                && onset.timeSec - before->timeSec < kRepeatSec && sameShape(out, *before, onset);
+            lastChord = static_cast<int>(out.onsets.size());
+            if (!onset.repeat && chordId >= 0 && static_cast<std::size_t>(chordId) < track.chordTemplates.size())
+                onset.name = track.chordTemplates[static_cast<std::size_t>(chordId)].name;
         }
-        else
+        else if (!onset.chord)
         {
-            fullShape = -1;
+            lastChord = -1;
+            onset.echo = !out.onsets.empty() && out.onsets.back().noteCount == 1 && sameShape(out, out.onsets.back(), onset);
         }
 
         if (onset.palmMuted)

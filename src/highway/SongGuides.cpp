@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 
 namespace toanjam::highway
 {
@@ -10,7 +9,6 @@ namespace toanjam::highway
 namespace
 {
 constexpr int kHandWidth = 4;
-constexpr double kLabelGapSec = 0.45; // between two numbers on the same fret
 
 struct FretExtent
 {
@@ -89,29 +87,6 @@ void prepareHand(PreparedTrack& out, const Track& track)
     }
 }
 
-void prepareLabels(PreparedTrack& out)
-{
-    std::vector<FretLabel> wanted;
-    for (const auto& onset : out.onsets)
-        if (!onset.repeat && !onset.muted)
-            for (int i = 0; i < onset.noteCount; ++i)
-                wanted.push_back({ onset.timeSec, out.notes[static_cast<std::size_t>(onset.firstNote + i)].fret });
-    for (const auto& note : out.notes)
-        if (note.slideTo > 0 && note.slidePitched)
-            wanted.push_back({ note.endSec, note.slideTo });
-    std::stable_sort(wanted.begin(), wanted.end(), [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
-
-    std::map<int, double> lastShown;
-    for (const auto& label : wanted)
-    {
-        const auto last = lastShown.find(label.fret);
-        if (label.fret <= 0 || (last != lastShown.end() && label.timeSec - last->second < kLabelGapSec))
-            continue;
-        lastShown[label.fret] = label.timeSec;
-        out.labels.push_back(label);
-    }
-}
-
 void prepareArpeggios(PreparedTrack& out, const Track& track)
 {
     for (const auto& span : track.chordSpans)
@@ -147,7 +122,8 @@ void prepareFraming(PreparedTrack& out)
 {
     if (out.percussion)
     {
-        out.framing = { { 1.0f, static_cast<float>(out.fretCount) } };
+        out.range = { 1.0f, static_cast<float>(out.fretCount) };
+        out.framing = { out.range };
         return;
     }
     if (out.notes.empty())
@@ -164,11 +140,11 @@ void prepareFraming(PreparedTrack& out)
     {
         auto& sample = used[sampleAt(note.startSec)];
         sample.add(note.fret);
+        const auto& onset = out.onsets[static_cast<std::size_t>(note.onset)];
         if (note.fret > 0)
         {
-            const auto hand = out.handAt(note.startSec + 0.01);
-            sample.add(hand.fret);
-            sample.add(hand.fret + hand.width - 1);
+            sample.add(onset.laneFret);
+            sample.add(std::min(out.fretCount, onset.laneFret + onset.laneWidth - 1));
         }
         if (note.slideTo > 0)
             used[sampleAt(note.endSec)].add(note.slideTo);
@@ -176,6 +152,7 @@ void prepareFraming(PreparedTrack& out)
 
     // Take in everything played shortly; with nothing coming up, stay where the hand is.
     out.framing.resize(used.size());
+    FretExtent everything;
     auto current = Framing { 1.0f, 5.0f };
     for (const auto& extent : used)
         if (!extent.empty())
@@ -191,19 +168,24 @@ void prepareFraming(PreparedTrack& out)
             ahead.add(used[j].low);
             ahead.add(used[j].high);
         }
+        everything.add(used[i].low);
+        everything.add(used[i].high);
         if (!ahead.empty())
             current = { static_cast<float>(ahead.low), static_cast<float>(ahead.high) };
         out.framing[i] = current;
     }
     blur(out.framing, 7);
     blur(out.framing, 7);
+
+    // Low positions are easier to place with the nut in the picture.
+    if (!everything.empty())
+        out.range = { everything.low <= 4 ? 1.0f : static_cast<float>(everything.low), static_cast<float>(everything.high) };
 }
 } // namespace
 
 void prepareGuides(PreparedTrack& out, const Track& track)
 {
     prepareHand(out, track);
-    prepareLabels(out);
     prepareArpeggios(out, track);
     prepareFraming(out);
 }

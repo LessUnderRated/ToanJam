@@ -13,30 +13,34 @@ float random01(int seed)
     return s - std::floor(s);
 }
 
-void drawBurst(const SceneContext& c, const PreparedNote& note, float strength, FlatPainter& world)
+// Light of many notes at once adds up, so each gives less in a chord.
+float shareOf(const Onset& onset)
+{
+    return std::pow(static_cast<float>(onset.noteCount), -0.7f);
+}
+
+void drawBurst(const SceneContext& c, const PreparedNote& note, FlatPainter& world)
 {
     const auto age = static_cast<float>((c.now() - note.startSec) / kBurstSec); // 0-1
-    const auto at = c.soundingPoint(note, c.now()) + Vec3 { 0.0f, 0.0f, -0.05f };
+    const auto at = c.soundingPoint(note, std::min(c.now(), note.endSec)) + Vec3 { 0.0f, 0.0f, -0.05f };
     const auto dull = note.has(Technique::mute) || note.has(Technique::palmMute);
     const auto ink = dull ? c.noteInk(note).mixed(ink::silver, 0.5f) : c.noteInk(note);
-    const auto fade = (1.0f - age) * (1.0f - age) * strength * (dull ? 0.45f : 1.0f);
+    const auto fade = (1.0f - age) * (1.0f - age) * shareOf(c.onsetOf(note)) * (dull ? 0.45f : 1.0f);
     const Fill glow { Shape::glow, 0.0f, 0.0f, 1.0f };
 
     if (note.fret == 0)
     {
-        const auto [left, right] = c.laneEdges(c.track.onsets[static_cast<std::size_t>(note.onset)].laneFret,
-                                               c.track.onsets[static_cast<std::size_t>(note.onset)].laneWidth);
-        world.sprite(at, (right - left) * (0.62f + 0.25f * age), 0.42f, ink.lit(3.0f).withAlpha(fade), glow);
+        world.sprite(at, c.boxOf(note).halfWidth * (1.2f + 0.5f * age), 0.36f, ink.lit(2.2f).withAlpha(fade), glow);
         return;
     }
+    world.sprite(at, 0.8f + 0.4f * age, 0.62f + 0.4f * age, ink.lit(2.4f).withAlpha(fade), glow);
+    if (c.style.openFrames)
+        return; // this look lights the fret instead
 
-    world.sprite(at, 0.75f + 0.4f * age, 0.62f + 0.4f * age, ink.lit(2.6f).withAlpha(fade), glow);
-    world.sprite(at, 0.34f, 0.34f, ink::white.lit(3.0f).withAlpha(fade * fade), glow);
-    const auto size = 0.30f + 0.75f * std::sqrt(age);
-    world.sprite(at, size, size, ink.lit(1.5f).withAlpha(fade * 0.5f), { Shape::ring, 0.88f, 0.10f, 1.0f });
+    const auto size = 0.3f + 0.75f * std::sqrt(age);
+    world.sprite(at, size, size, ink.lit(1.4f).withAlpha(fade * 0.6f), { Shape::ring, 0.88f, 0.10f, 1.0f });
     if (dull)
         return;
-
     constexpr int kSparks = 9;
     const auto seconds = age * static_cast<float>(kBurstSec);
     const auto seed = static_cast<int>(std::fmod(note.startSec * 977.0, 65536.0)) + note.stringIndex * 31;
@@ -50,78 +54,69 @@ void drawBurst(const SceneContext& c, const PreparedNote& note, float strength, 
             return at + Vec3 { std::cos(angle) * reach, std::sin(angle) * reach + 0.5f * t - 3.0f * t * t, -0.3f * reach };
         };
         world.line(pointAt(std::max(0.0f, seconds - 0.05f)), pointAt(seconds), 0.035f, ink.lit(2.0f).withAlpha(0.0f),
-                   ink.lit(3.5f).withAlpha(fade), { Shape::line, 0.7f, 0.0f, 1.0f });
+                   ink.lit(3.0f).withAlpha(fade), { Shape::line, 0.7f, 0.0f, 1.0f });
     }
 }
 
-// The glow under the finger while a note is held.
+// The light under the finger while a note is held.
 void drawHeld(const SceneContext& c, const PreparedNote& note, FlatPainter& world)
 {
-    const auto at = c.soundingPoint(note, c.now()) + Vec3 { 0.0f, 0.0f, -0.04f };
     const auto age = static_cast<float>(c.now() - note.startSec);
-    const auto left = static_cast<float>(note.endSec - c.now());
-    const auto level = (0.62f + 0.38f * std::exp(-age * 2.0f)) * saturate(left / 0.08f) * saturate(age / 0.03f)
-        * (0.94f + 0.06f * std::sin(age * 23.0f));
+    const auto level = c.presence(note) * (0.55f + 0.45f * std::exp(-age * 2.0f)) * saturate(age / 0.03f) * shareOf(c.onsetOf(note));
+    const auto at = c.soundingPoint(note, std::min(c.now(), note.endSec)) + Vec3 { 0.0f, 0.0f, -0.04f };
+    const auto box = c.boxOf(note);
     const auto ink = c.noteInk(note);
-    const Fill glow { Shape::glow, 0.0f, 0.0f, 1.0f };
-    if (note.fret == 0)
-    {
-        const auto& onset = c.track.onsets[static_cast<std::size_t>(note.onset)];
-        const auto [laneLeft, laneRight] = c.laneEdges(onset.laneFret, onset.laneWidth);
-        world.sprite(at, (laneRight - laneLeft) * 0.6f, 0.26f, ink.lit(2.0f).withAlpha(0.7f * level), glow);
+    world.sprite(at, box.halfWidth + (note.fret == 0 ? 0.2f : 0.45f), note.fret == 0 ? 0.26f : 0.55f,
+                 ink.lit(1.7f).withAlpha(level), { Shape::glow, 0.0f, 0.0f, 1.0f });
+    if (!c.style.openFrames || note.fret == 0)
         return;
-    }
-    world.sprite(at, 0.75f, 0.52f, ink.lit(2.2f).withAlpha(level), glow);
-    world.sprite(at, 0.32f, 0.20f, ink::white.lit(2.2f).withAlpha(0.8f * level), glow);
+    const auto reach = box.halfWidth * 1.7f;
+    const auto beam = ink.lit(0.9f).withAlpha(0.55f * level);
+    const Fill soft { Shape::line, 1.0f, 0.0f, 1.0f };
+    world.floorRect(at.x - reach, at.x + reach, 0.0f, 9.0f, 0.02f, beam, beam.withAlpha(0.0f), soft);
+    world.floorRect(at.x - reach, at.x + reach, SceneLayout::kNearZ, 0.0f, 0.02f, beam.withAlpha(0.0f), beam, soft);
 }
 
-// An empty outline on the string where the next notes land, closing in as they arrive.
-void drawTargets(const SceneContext& c, FlatPainter& world)
+// The shape of the next chord, outlined on the strings just before it lands.
+void drawNextShape(const SceneContext& c, FlatPainter& world)
 {
-    constexpr double kNoticeSec = 0.45;
+    constexpr float kNoticeSec = 1.0f;
     const auto& onsets = c.track.onsets;
-    for (auto onset = firstAtOrAfter(onsets, c.now()); onset != onsets.end() && onset->timeSec < c.now() + kNoticeSec; ++onset)
+    const auto next = std::upper_bound(onsets.begin(), onsets.end(), c.now(),
+                                       [](double t, const Onset& onset) { return t < onset.timeSec; });
+    if (next == onsets.end() || !next->chord)
+        return;
+    const auto near = saturate(1.0f - static_cast<float>(next->timeSec - c.now()) / kNoticeSec);
+    const auto since = next == onsets.begin() ? 1.0f : static_cast<float>(c.now() - (next - 1)->timeSec);
+    for (int i = 0; i < next->noteCount; ++i)
     {
-        if (onset->repeat)
-            continue;
-        for (int i = 0; i < onset->noteCount; ++i)
-        {
-            const auto& note = c.track.notes[static_cast<std::size_t>(onset->firstNote + i)];
-            const auto near = 1.0f - static_cast<float>((note.startSec - c.now()) / kNoticeSec);
-            const auto at = c.soundingPoint(note, note.startSec);
-            const auto [left, right] = c.laneEdges(onset->laneFret, onset->laneWidth);
-            const auto w = (note.fret == 0 ? (right - left) * 0.5f : c.layout.cellWidth(note.fret) * 0.42f) + 0.12f * (1.0f - near);
-            const auto h = (note.fret == 0 ? 0.09f : 0.17f) + 0.12f * (1.0f - near);
-            const auto ink = c.noteInk(note).lit(1.2f).withAlpha(0.7f * near * near);
-            const Vec3 a { at.x - w, at.y - h, 0.0f }, b { at.x + w, at.y - h, 0.0f };
-            const Vec3 d { at.x - w, at.y + h, 0.0f }, e { at.x + w, at.y + h, 0.0f };
-            world.line(a, b, 0.03f, ink);
-            world.line(d, e, 0.03f, ink);
-            world.line(a, d, 0.03f, ink);
-            world.line(b, e, 0.03f, ink);
-        }
+        const auto& note = c.noteOf(*next, i);
+        const auto box = c.boxOf(note);
+        const auto at = c.soundingPoint(note, note.startSec);
+        const auto w = box.halfWidth + 0.03f;
+        const auto h = box.halfHeight + 0.03f;
+        const auto ink = c.noteInk(note).lit(1.1f).withAlpha(0.95f * near * saturate(since / 0.1f));
+        const Vec3 x { w, 0.0f, 0.0f };
+        const Vec3 y { 0.0f, h, 0.0f };
+        world.quad(at - x - y, at + x - y, at + x + y, at - x + y, ink, { Shape::frame, w / h, 0.035f / h });
     }
 }
 } // namespace
 
 void drawHits(const SceneContext& c, FlatPainter& world)
 {
-    drawTargets(c, world);
+    drawNextShape(c, world);
 
     const auto& notes = c.track.notes;
-    for (auto i = c.track.firstNoteEndingAfter(c.now()); i < notes.size() && notes[i].startSec <= c.now(); ++i)
-        if (notes[i].endSec > c.now() && !notes[i].has(Technique::mute) && !notes[i].has(Technique::palmMute))
+    for (auto i = c.track.firstNoteEndingAfter(c.now() - kPassSec); i < notes.size() && notes[i].startSec <= c.now(); ++i)
+        if (!notes[i].has(Technique::mute) && !notes[i].has(Technique::palmMute))
             drawHeld(c, notes[i], world);
 
     const auto& onsets = c.track.onsets;
     for (auto onset = firstAtOrAfter(onsets, c.now() - kBurstSec); onset != onsets.end() && onset->timeSec <= c.now(); ++onset)
-    {
-        const auto strength = 1.0f / std::sqrt(static_cast<float>(onset->noteCount));
         for (int i = 0; i < onset->noteCount; ++i)
-            if (const auto& note = notes[static_cast<std::size_t>(onset->firstNote + i)];
-                !note.continues && note.startSec <= c.now())
-                drawBurst(c, note, strength, world);
-    }
+            if (const auto& note = c.noteOf(*onset, i); !note.continues && note.startSec <= c.now())
+                drawBurst(c, note, world);
 }
 
 void drawOverlay(const SceneContext& c, FlatPainter& overlay)

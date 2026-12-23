@@ -93,6 +93,8 @@ int runHighwayTool(const juce::StringArray& arguments)
     settings.visibleSeconds = option(arguments, "seconds", juce::String(settings.visibleSeconds)).getFloatValue();
     settings.glow = option(arguments, "glow", "1").getFloatValue();
     settings.numberOpacity = option(arguments, "numbers", "1").getFloatValue();
+    settings.look = arguments.contains("lane") ? HighwayLook::lane : HighwayLook::stage;
+    settings.camera = arguments.contains("follow") ? HighwayCamera::followHand : HighwayCamera::still;
     settings.leftHanded = arguments.contains("left");
     settings.lowStringAtBottom = arguments.contains("invert");
     settings.colourBlindPalette = arguments.contains("colourblind");

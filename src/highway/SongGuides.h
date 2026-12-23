@@ -5,7 +5,7 @@
 namespace toanjam::highway
 {
 
-// Fills in what surrounds the notes: hand positions, fret numbers, arpeggio spans and
+// Fills in what surrounds the notes: hand positions, arpeggio spans and
 // the framing the camera follows. Expects the notes and onsets to be there already.
 void prepareGuides(PreparedTrack& out, const Track& track);
 

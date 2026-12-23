@@ -30,17 +30,21 @@ public:
     const Mesh<FlatVertex>& floor() const { return floor_; }
     const Mesh<SolidVertex>& solids() const { return solids_; }
     const Mesh<FlatVertex>& world() const { return world_; }
+    const Mesh<FlatVertex>& labels() const { return labels_; }   // never hidden by what stands in front
     const Mesh<FlatVertex>& overlay() const { return overlay_; } // x and y in picture heights from the middle
 
     const Camera& camera() const { return camera_; }
     const TextAtlas& atlas() const { return atlas_; }
+    const LookStyle& style() const { return *style_; }
 
 private:
     TextAtlas atlas_;
-    Camera camera_ { {}, 1.0f, 1.0f };
+    const LookStyle* style_ = &styleOf(HighwayLook::stage);
+    Camera camera_ { {}, {}, 1.0f, 1.0f };
     Mesh<FlatVertex> floor_;
     Mesh<SolidVertex> solids_;
     Mesh<FlatVertex> world_;
+    Mesh<FlatVertex> labels_;
     Mesh<FlatVertex> overlay_;
 };
 

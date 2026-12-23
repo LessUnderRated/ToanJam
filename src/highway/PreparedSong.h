@@ -25,7 +25,10 @@ struct PreparedNote
     bool slidePitched = true;
     int firstBend = 0; // into PreparedTrack::bends
     int bendCount = 0;
-    float maxBend = 0.0f; // semitones, 0 when unknown
+    int firstBendMark = 0; // into PreparedTrack::bendMarks
+    int bendMarkCount = 0;
+    float maxBend = 0.0f;    // semitones, 0 when unknown
+    double roomSec = 1.0e9;  // to the nearest other note on this string and fret
     int chordId = -1;
     int onset = 0; // into PreparedTrack::onsets
     bool continues = false; // rings on from the previous note, not picked again
@@ -43,16 +46,19 @@ struct Onset
     int laneWidth = 4;
     bool chord = false;
     bool repeat = false;    // same shape as the chord just before it
+    bool echo = false;      // same single note as the one just before it
     bool muted = false;     // every note dead
     bool palmMuted = false; // every note palm muted
     bool palmMuteTag = false; // first of a palm muted run
     std::string name;       // chord name, left empty on repeats
 };
 
-struct FretLabel
+// Where a bend arrives at a new height, or has been let down again.
+struct BendMark
 {
     double timeSec = 0.0;
-    int fret = 0;
+    float step = 0.0f; // semitones reached; on a release the height it comes down from
+    bool release = false;
 };
 
 struct BeatLine
@@ -83,14 +89,16 @@ struct PreparedTrack
     bool percussion = false;
     std::vector<float> gauges; // per string, thousandths of an inch
     std::vector<int> slots;    // palette slot per string
+    int firstPushed = 2; // bends push strings from here up towards the thick ones and pull the rest the other way
     std::vector<PreparedNote> notes;
     std::vector<double> latestEnd; // latest endSec among notes[0..i]
     std::vector<BendPoint> bends;
+    std::vector<BendMark> bendMarks;
     std::vector<Onset> onsets;
-    std::vector<FretLabel> labels;
     std::vector<HandPosition> hand; // no gaps
     std::vector<NamedSpan> arpeggios;
     std::vector<Framing> framing; // kFramingRate per second
+    Framing range { 1.0f, 12.0f }; // everything the track uses
 
     static constexpr double kFramingRate = 10.0;
 

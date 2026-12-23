@@ -73,6 +73,7 @@ private:
     highway::GlPipeline pipeline_;
     highway::PlayheadClock clock_;
     highway::CameraRig cameraRig_;
+    std::shared_ptr<const highway::PreparedSong> framedSong_; // the one the camera last looked at
     double lastFrameSec_ = 0.0;
     bool ready_ = false;
 

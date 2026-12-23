@@ -155,33 +155,87 @@ Outline pointedBar(float w, float h, float point)
     return o;
 }
 
-void addSolid(Mesh<SolidVertex>& mesh, const Outline& o, Vec3 centre, float halfDepth, float bevel, Ink ink, float glow)
+namespace
 {
-    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
-    const auto count = static_cast<std::uint32_t>(o.count);
-    const auto ring = [&](float inset, float z, float facing)
+// Appends copies of an outline at different depths and joins them into walls.
+class RingBuilder
+{
+public:
+    RingBuilder(Mesh<SolidVertex>& mesh, const Outline& outline, Vec3 centre, const SolidLook& look)
+        : mesh_(mesh), outline_(outline), centre_(centre), look_(look), cosine_(std::cos(look.tilt)), sine_(std::sin(look.tilt)),
+          first_(static_cast<std::uint32_t>(mesh.vertices.size()))
     {
-        for (int i = 0; i < o.count; ++i)
-            mesh.vertices.push_back({ centre.x + o.x[i] - o.nx[i] * inset, centre.y + o.y[i] - o.ny[i] * inset, centre.z + z,
-                                      facing != 0.0f ? 0.0f : o.nx[i], facing != 0.0f ? 0.0f : o.ny[i], facing,
-                                      ink.r, ink.g, ink.b, ink.a, glow });
-    };
-    ring(bevel, -halfDepth, -1.0f);
-    ring(0.0f, -halfDepth + bevel, 0.0f);
-    ring(0.0f, halfDepth - bevel, 0.0f);
-    ring(bevel, halfDepth, 1.0f);
+    }
 
-    for (std::uint32_t band = 0; band < 3; ++band)
-        for (std::uint32_t i = 0; i < count; ++i)
+    // sideways: 1 faces out from the outline, -1 in; ahead: -1 faces the player, 1 away.
+    void ring(float inset, float z, float sideways, float ahead)
+    {
+        for (int i = 0; i < outline_.count; ++i)
         {
-            const auto a = first + band * count + i;
-            const auto b = first + band * count + (i + 1) % count;
-            for (const auto index : { a, b, a + count, b, b + count, a + count })
-                mesh.indices.push_back(index);
+            const auto p = tilted({ outline_.x[i] - outline_.nx[i] * inset, outline_.y[i] - outline_.ny[i] * inset, z });
+            const auto n = tilted({ outline_.nx[i] * sideways, outline_.ny[i] * sideways, ahead });
+            const auto& c = look_.ink;
+            mesh_.vertices.push_back({ centre_.x + p.x, centre_.y + p.y, centre_.z + p.z, n.x, n.y, n.z, c.r, c.g, c.b, c.a, look_.glow });
         }
-    for (std::uint32_t i = 1; i + 1 < count; ++i)
-        for (const auto index : { first, first + i, first + i + 1 })
-            mesh.indices.push_back(index);
+        ++rings_;
+    }
+
+    void joinRings()
+    {
+        const auto count = static_cast<std::uint32_t>(outline_.count);
+        for (std::uint32_t band = 0; band + 1 < rings_; ++band)
+            for (std::uint32_t i = 0; i < count; ++i)
+            {
+                const auto a = first_ + band * count + i;
+                const auto b = first_ + band * count + (i + 1) % count;
+                for (const auto index : { a, b, a + count, b, b + count, a + count })
+                    mesh_.indices.push_back(index);
+            }
+    }
+
+    void closeFront()
+    {
+        for (std::uint32_t i = 1; i + 1 < static_cast<std::uint32_t>(outline_.count); ++i)
+            for (const auto index : { first_, first_ + i, first_ + i + 1 })
+                mesh_.indices.push_back(index);
+    }
+
+private:
+    Vec3 tilted(Vec3 v) const { return { v.x, v.y * cosine_ - v.z * sine_, v.z * cosine_ + v.y * sine_ }; }
+
+    Mesh<SolidVertex>& mesh_;
+    const Outline& outline_;
+    Vec3 centre_;
+    const SolidLook& look_;
+    float cosine_;
+    float sine_;
+    std::uint32_t first_;
+    std::uint32_t rings_ = 0;
+};
+} // namespace
+
+void addSolid(Mesh<SolidVertex>& mesh, const Outline& outline, Vec3 centre, float halfDepth, const SolidLook& look)
+{
+    RingBuilder solid(mesh, outline, centre, look);
+    solid.ring(look.bevel, -halfDepth, 0.0f, -1.0f);
+    solid.ring(0.0f, -halfDepth + look.bevel, 1.0f, 0.0f);
+    solid.ring(0.0f, halfDepth - look.bevel, 1.0f, 0.0f);
+    solid.ring(look.bevel, halfDepth, 0.0f, 1.0f);
+    solid.joinRings();
+    solid.closeFront();
+}
+
+void addOpenFrame(Mesh<SolidVertex>& mesh, const Outline& outline, float border, Vec3 centre, float halfDepth,
+                  const SolidLook& look)
+{
+    RingBuilder frame(mesh, outline, centre, look);
+    frame.ring(0.0f, halfDepth, 1.0f, 0.0f);
+    frame.ring(0.0f, -halfDepth + look.bevel, 1.0f, 0.0f);
+    frame.ring(look.bevel, -halfDepth, 0.0f, -1.0f);
+    frame.ring(border - look.bevel, -halfDepth, 0.0f, -1.0f);
+    frame.ring(border, -halfDepth + look.bevel, -1.0f, 0.0f);
+    frame.ring(border, halfDepth, -1.0f, 0.0f);
+    frame.joinRings();
 }
 
 } // namespace toanjam::highway

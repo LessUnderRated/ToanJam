@@ -78,9 +78,8 @@ juce::Image HighwayCapture::render(const Moment& moment, int width, int height, 
     frame.countInBeats = moment.countInBeats;
     frame.width = width;
     frame.height = height;
-    frame.view = highway::viewFor(track.framingAt(moment.timeSec),
-                                  highway::SceneLayout(track.stringCount, track.fretCount, settings),
-                                  static_cast<float>(width) / static_cast<float>(height));
+    frame.view = highway::viewAt(track, highway::SceneLayout(track.stringCount, track.fretCount, settings), settings,
+                                 moment.timeSec, static_cast<float>(width) / static_cast<float>(height));
 
     impl_->bindTarget(width, height);
     const auto start = juce::Time::getMillisecondCounterHiRes();
