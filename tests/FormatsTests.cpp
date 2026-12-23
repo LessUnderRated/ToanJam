@@ -239,6 +239,7 @@ private:
                         auto note = makeNote(s, pick(25), static_cast<std::uint32_t>(random.nextInt()));
                         note.tied = random.nextBool();
                         note.trillFret = pick(26) - 1;
+                        note.slideOutFret = pick(26) - 1;
                         for (int p = pick(4); p > 0; --p)
                             note.bend.push_back({ random.nextFloat(), random.nextFloat() * 12.0f - 6.0f });
                         if (random.nextBool())

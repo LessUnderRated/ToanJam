@@ -5,6 +5,7 @@
 
 #include "PsarcFixture.h"
 #include "ingest/CdlcLoader.h"
+#include "ingest/SngToSong.h"
 #include "score/Score.h"
 
 namespace toanjam
@@ -161,6 +162,8 @@ public:
         folder_.createDirectory();
 
         testWholeSong();
+        testNames();
+        testSwappedGuitars();
         testArrangement();
         testPhrases();
         testCapo();
@@ -244,6 +247,85 @@ private:
             expectEquals(juce::String(song.sections[2].name), juce::String("Verse 2"));
         }
         expectEquals(folder_.getNumberOfChildFiles(juce::File::findFilesAndDirectories), 2, "nothing is written next to the songs");
+    }
+
+    void testNames()
+    {
+        beginTest("parts are named after what they are");
+        const juce::String bassTone = "\"Tones\":[{\"Name\":\"b\",\"ToneDescriptors\":[\"$[1]BASS\"]}]";
+        const juce::String standard = "\"Tuning\":{\"string0\":0,\"string1\":0,\"string2\":0,\"string3\":0,\"string4\":0,\"string5\":0}";
+        const juce::String dropped = "\"Tuning\":{\"string0\":-2,\"string1\":0,\"string2\":0,\"string3\":0,\"string4\":0,\"string5\":0}";
+        std::vector<ArchiveFile> files;
+        // Filed as a combo part, on the lead path.
+        addArrangement(files, "n_lead", "Names", "Combo", ",\"ArrangementProperties\":{\"pathLead\":1,\"represent\":1}," + standard,
+                       makeGuitar(), SngPlatform::pc);
+        addArrangement(files, "n_lead2", "Names", "Lead", ",\"ArrangementProperties\":{\"pathLead\":1,\"represent\":0}," + dropped,
+                       makeGuitar(), SngPlatform::pc);
+        // A bass filed under lead, and a manifest with a comma too many.
+        addArrangement(files, "n_lead3", "Names", "Lead", ",\"ArrangementProperties\":{\"pathLead\":1,\"bonusArr\":1,}," + bassTone,
+                       makeBass(), SngPlatform::pc);
+        const auto song = loadImportedSong(write("names.psarc", files)).song;
+        expectEquals(static_cast<int>(song.tracks.size()), 3);
+        if (song.tracks.size() != 3)
+            return;
+        expectEquals(juce::String(song.tracks[0].name), juce::String("Lead"));
+        expectEquals(juce::String(song.tracks[1].name), juce::String("Lead (alternate, Drop D)"));
+        expectEquals(juce::String(song.tracks[2].name), juce::String("Bass (bonus)"));
+        expect(song.tracks[2].role == TrackRole::bass);
+        expectEquals(static_cast<int>(song.tracks[2].tuningMidi.size()), 4);
+
+        beginTest("the instrument is the tone most notes are played with");
+        auto chart = makeGuitar();
+        chart.toneChanges = { { chart.levels.back().notes.front().timeSec + 0.1f, 1 } };
+        files.clear();
+        addArrangement(files, "t_lead", "Tones", "Lead",
+                       ",\"Tone_Base\":\"Intro\",\"Tone_A\":\"Intro\",\"Tone_B\":\"Loud\",\"Tones\":["
+                       "{\"Name\":\"Intro\",\"ToneDescriptors\":[\"$[1]TREMOLO\"]},{\"Name\":\"loud\",\"ToneDescriptors\":[\"$[2]DISTORTION\"]}]",
+                       chart, SngPlatform::pc);
+        expectEquals(loadImportedSong(write("tones.psarc", files)).song.tracks.at(0).midiProgram, 30);
+    }
+
+    void testSwappedGuitars()
+    {
+        const auto part = [](TrackRole role, const char* label, int fret, bool chords)
+        {
+            Track track;
+            track.role = role;
+            track.name = label;
+            track.tuningMidi = { 40, 45, 50, 55, 59, 64 };
+            for (int i = 0; i < 60; ++i)
+                for (int string = 5; string >= (chords ? 3 : 5); --string)
+                {
+                    Note note;
+                    note.timeSec = i * 0.25;
+                    note.stringIndex = chords ? string - 3 : string;
+                    note.fret = fret;
+                    track.notes.insert(track.notes.begin() + static_cast<std::ptrdiff_t>(i * (chords ? 3 : 1)), note);
+                }
+            return track;
+        };
+
+        beginTest("a melody filed as rhythm becomes the lead");
+        Song song;
+        song.tracks = { part(TrackRole::lead, "Lead", 2, true), part(TrackRole::rhythm, "Rhythm", 12, false) };
+        fixSwappedGuitars(song);
+        expectEquals(juce::String(song.tracks[0].name), juce::String("Lead"));
+        expect(song.tracks[0].role == TrackRole::lead && song.tracks[1].role == TrackRole::rhythm);
+        expectEquals(song.tracks[0].notes.front().fret, 12);
+
+        beginTest("anything less clear stays as it was filed");
+        for (const auto& rhythm : { part(TrackRole::rhythm, "Rhythm", 12, true), part(TrackRole::rhythm, "Rhythm", 0, false),
+                                    part(TrackRole::rhythm, "Rhythm", 2, true) })
+        {
+            song.tracks = { part(TrackRole::lead, "Lead", rhythm.notes[0].fret == 0 ? 17 : 2, true), rhythm };
+            const auto before = song.tracks[0].notes.front().fret;
+            fixSwappedGuitars(song);
+            expectEquals(song.tracks[0].notes.front().fret, before);
+        }
+        song.tracks = { part(TrackRole::lead, "Lead", 2, true), part(TrackRole::lead, "Lead (bonus)", 2, true),
+                        part(TrackRole::rhythm, "Rhythm", 12, false) };
+        fixSwappedGuitars(song);
+        expectEquals(song.tracks[0].notes.front().fret, 2);
     }
 
     void testArrangement()

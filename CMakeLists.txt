@@ -57,6 +57,7 @@ target_compile_definitions(ToanJamCore
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_USE_OGGVORBIS=1
+        JUCE_PLUGINHOST_VST3=1
         TOANJAM_VERSION="${PROJECT_VERSION}"
         $<$<BOOL:${WIN32}>:JUCE_ASIO=1>
         JUCE_STANDALONE_APPLICATION=1

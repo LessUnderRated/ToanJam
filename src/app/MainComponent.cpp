@@ -1,12 +1,14 @@
 #include "app/MainComponent.h"
 
 #include "formats/ScoreFormats.h"
+#include "highway/HighwaySettingsPanel.h"
 #include "ingest/CdlcLoader.h"
 #include "modules/FretboardPanel.h"
 #include "modules/MatrixPanel.h"
 #include "modules/MixerPanel.h"
 #include "modules/PianoPanel.h"
 #include "modules/TimelinePanel.h"
+#include "plugins/PluginHostPanel.h"
 #include "song/FixtureSong.h"
 
 namespace toanjam
@@ -35,6 +37,7 @@ void readLibraryMeta(const juce::File& file, LibraryEntry& entry)
 MainComponent::MainComponent(AppSettings& settings)
     : settings_(settings)
     , theme_(settings.values().getBoolValue("darkTheme", true))
+    , plugins_(settings.values().getFile().withFileExtension("plugins"))
     , files_(document_, transport_, settings, *this)
     , recording_(transport_, settings)
     , header_(document_, transport_, commands_)
@@ -74,6 +77,10 @@ MainComponent::MainComponent(AppSettings& settings)
     dock_.addPage("Piano", std::make_unique<PianoPanel>(document_, transport_));
     dock_.addPage("Measure", std::make_unique<MatrixPanel>(document_, transport_));
     dock_.addPage("Timeline", std::make_unique<TimelinePanel>(document_, transport_));
+    auto pluginPanel = std::make_unique<PluginHostPanel>(plugins_.host(), commands_.getKeyMappings());
+    pluginPanel->setManagePluginsAction([this] { showPluginPreferences(); });
+    dock_.addPage("Plugin host", std::move(pluginPanel));
+    transport_.setInsert(ChannelId::pluginHost, plugins_.host().chain());
     dock_.showPage(settings_.values().getIntValue("dockPage", 0));
     dock_.setOpen(settings_.values().getBoolValue("dockOpen", true));
     dock_.onLayoutChanged = [this]
@@ -98,6 +105,9 @@ MainComponent::MainComponent(AppSettings& settings)
     files_.onBusyChanged = [this] { updateTitle(); };
     files_.onOpened = [this] { showLibrary(false); };
 
+    highway_.setSettings(HighwaySettings::fromValueTree(
+        juce::ValueTree::fromXml(settings_.values().getValue("highway"))));
+
     if (const auto device = settings_.values().getXmlValue("audioDevice"))
         transport_.openAudioDevice(device.get());
     transport_.setInputChannel(settings_.values().getIntValue("inputChannel", 0), settings_.values().getBoolValue("inputStereo", false));
@@ -110,6 +120,15 @@ MainComponent::MainComponent(AppSettings& settings)
     setViewMode(static_cast<ViewMode>(juce::jlimit(0, 2, settings_.values().getIntValue("viewMode", static_cast<int>(ViewMode::highway)))));
     setSize(1280, 800);
     startTimerHz(30);
+
+    if (const auto chain = plugins_.skippedChain(); chain != juce::File())
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer(this), chain]
+        {
+            if (safe != nullptr)
+                safe->showError("Your plugins were left out",
+                                "ToanJam closed unexpectedly while starting them last time. The chain was kept in\n"
+                                    + chain.getFullPathName() + "\nand can be opened again in the plugin host.");
+        });
 }
 
 MainComponent::~MainComponent()
@@ -289,6 +308,20 @@ void MainComponent::showLibrary(bool show)
     else if (isShowing())
         grabKeyboardFocus();
     commands_.commandStatusChanged();
+}
+
+void MainComponent::showHighwayOptions()
+{
+    auto panel = std::make_unique<HighwaySettingsPanel>(highway_.getSettings());
+    panel->setLookAndFeel(&theme_);
+    panel->onChange = [this](const HighwaySettings& changed)
+    {
+        highway_.setSettings(changed);
+        settings_.values().setValue("highway", changed.toValueTree().toXmlString());
+        commands_.commandStatusChanged();
+    };
+    // On the desktop: the highway is a native view and would cover anything inside the window.
+    juce::CallOutBox::launchAsynchronously(std::move(panel), header_.optionsButtonOnScreen(), nullptr);
 }
 
 void MainComponent::paint(juce::Graphics& g)

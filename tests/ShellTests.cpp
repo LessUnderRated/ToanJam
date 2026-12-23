@@ -101,7 +101,10 @@ public:
             expect(window.isInterestedInFileDrag({ "C:/x/notes.txt", "C:/x/take.mp3" }));
             expect(!window.isInterestedInFileDrag({ "C:/x/notes.txt" }));
         }
-        folder.getSiblingFile("toanjam-drop-test.settings").deleteFile();
+        for (const auto* extension : { "settings", "plugins" })
+            folder.getSiblingFile("toanjam-drop-test").withFileExtension(extension).deleteFile();
+
+        testPluginSession();
 
         beginTest("picking a song from a pack searches title and artist together");
         SongPicker picker({ { "First Song", "Band One" }, { "Second Song", "Band One" }, { "First Light", "Other" } }, [](std::size_t) {});
@@ -148,6 +151,44 @@ public:
     }
 
 private:
+    void testPluginSession()
+    {
+        const juce::TemporaryFile temp;
+        const auto folder = temp.getFile();
+        folder.createDirectory();
+        const auto file = folder.getChildFile("test.plugins");
+        const auto mark = folder.getChildFile("test.starting");
+
+        beginTest("the plugin chain is back after a restart");
+        {
+            PluginSession session(file);
+            session.host().chain()->setInputGain(0.5f);
+        }
+        expect(file.existsAsFile() && !mark.existsAsFile());
+        {
+            PluginSession session(file);
+            expectWithinAbsoluteError(session.host().chain()->getInputGain(), 0.5f, 1.0e-5f);
+            expect(session.skippedChain() == juce::File());
+            expect(mark.existsAsFile(), "a crash from here on would go unnoticed");
+        }
+        expect(!mark.existsAsFile());
+
+        beginTest("a chain that took the app down is kept but not started again");
+        mark.create();
+        {
+            PluginSession session(file);
+            expectWithinAbsoluteError(session.host().chain()->getInputGain(), 1.0f, 1.0e-5f);
+            expect(session.skippedChain().existsAsFile());
+            expect(session.host().loadChain(session.skippedChain()).isEmpty());
+            expectWithinAbsoluteError(session.host().chain()->getInputGain(), 0.5f, 1.0e-5f);
+        }
+        {
+            PluginSession session(file);
+            expect(session.skippedChain() == juce::File());
+        }
+        folder.deleteRecursively();
+    }
+
     static void snapshot(juce::Component& component, const juce::String& fileName)
     {
         const auto folder = juce::SystemStats::getEnvironmentVariable("TOANJAM_SNAPSHOT_DIR", {});

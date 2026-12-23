@@ -49,6 +49,7 @@ CdlcLoadResult load(const juce::File& file, const std::string& songKey)
     }
     if (result.song.tracks.empty())
         throw std::runtime_error("This song has no guitar or bass arrangements.");
+    fixSwappedGuitars(result.song);
 
     try
     {

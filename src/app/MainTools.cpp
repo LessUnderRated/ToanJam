@@ -5,6 +5,7 @@
 #include "app/Preferences.h"
 #include "app/ToolWindow.h"
 #include "modules/NoteEntry.h"
+#include "plugins/PluginManager.h"
 #include "tools/ChordBrowser.h"
 #include "tools/ScaleBrowser.h"
 #include "tools/SpeedTrainerPanel.h"
@@ -12,6 +13,11 @@
 // The floating tools and the preferences window.
 namespace toanjam
 {
+
+namespace
+{
+constexpr auto kPluginsPage = "Plugins";
+}
 
 void MainComponent::loadPanelSettings()
 {
@@ -108,9 +114,18 @@ std::unique_ptr<juce::Component> MainComponent::makePreferences()
     preferences->addPage("General", std::move(general));
     preferences->addPage("Audio", std::make_unique<AudioPage>(transport_));
     preferences->addPage("Recording", recording_.makePage());
+    preferences->addPage(kPluginsPage, std::make_unique<PluginManager>(plugins_.host().library()));
     preferences->addPage("Shortcuts", std::make_unique<juce::KeyMappingEditorComponent>(*commands_.getKeyMappings(), true));
     preferences->addPage("About", std::move(about));
     return preferences;
+}
+
+void MainComponent::showPluginPreferences()
+{
+    auto& window = toolWindow(optionsPreferences);
+    if (auto* preferences = dynamic_cast<Preferences*>(window.getContentComponent()))
+        preferences->showPage(kPluginsPage);
+    window.setVisible(true);
 }
 
 void MainComponent::setDarkTheme(bool dark)

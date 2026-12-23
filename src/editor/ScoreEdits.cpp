@@ -335,6 +335,7 @@ void setSlide(Score& score, const NoteTarget& target, SlideType type)
     eachNote(score, target, [&](ScoreNote& note, Beat&, BeatAddress)
     {
         note.slide = type;
+        note.slideOutFret = -1;
         setBit(note.techniques, Technique::slide, type == SlideType::shift || type == SlideType::legato);
         setBit(note.techniques, Technique::unpitchedSlide,
                type != SlideType::none && type != SlideType::shift && type != SlideType::legato);
@@ -384,6 +385,8 @@ bool transpose(Score& score, const NoteTarget& target, int semitones)
         note.fret += semitones;
         if (note.trillFret >= 0)
             note.trillFret += semitones;
+        if (note.slideOutFret >= 0)
+            note.slideOutFret = std::clamp(note.slideOutFret + semitones, 0, kMaxFret);
         if (note.grace)
             note.grace->fret = std::clamp(note.grace->fret + semitones, 0, kMaxFret);
     });
@@ -433,6 +436,8 @@ bool moveToString(Score& score, const NoteTarget& target, int step)
                 note.fret += frets;
                 if (note.trillFret >= 0)
                     note.trillFret += frets;
+                if (note.slideOutFret >= 0)
+                    note.slideOutFret = std::clamp(note.slideOutFret + frets, 0, kMaxFret);
                 if (note.grace)
                     note.grace->fret = std::clamp(note.grace->fret + frets, 0, kMaxFret);
                 note.stringIndex += step;

@@ -110,7 +110,10 @@ inline Bytes writeSng(const ingest::RsSng& sng)
     w.i32(1).zeros(16);         // phrase extra info
     w.i32(1).i32(0).i32(2).i32(0).i32(1); // linked difficulties
     w.i32(0).i32(1).zeros(260); // actions, events
-    w.i32(1).zeros(8).i32(0);   // tones, DNA
+    w.i32(static_cast<int>(sng.toneChanges.size()));
+    for (const auto& change : sng.toneChanges)
+        w.f32(change.timeSec).i32(change.slot);
+    w.i32(0); // DNA
     w.i32(static_cast<int>(sng.sections.size()));
     for (const auto& section : sng.sections)
         w.text(section.name, 32).i32(1).f32(section.startSec).f32(section.endSec).zeros(8 + 36);

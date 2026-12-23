@@ -162,6 +162,11 @@ bool TransportEngine::hasBackingAudio() const
     return backing_ != nullptr;
 }
 
+bool TransportEngine::isBackingReady() const
+{
+    return backing_ != nullptr && backing_->isReady();
+}
+
 void TransportEngine::updateDuration()
 {
     const auto backing = backing_ != nullptr ? backing_->lengthSec() : 0.0;

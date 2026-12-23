@@ -63,6 +63,7 @@ struct ScoreNote
     std::vector<CurvePoint> tremoloBar;
     HarmonicType harmonic = HarmonicType::none;
     SlideType slide = SlideType::none;
+    int slideOutFret = -1; // where outDown and outUp end; -1 = a few frets away
     std::optional<GraceNote> grace;
     int trillFret = -1;
     int trillDenominator = 32;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -22,8 +23,10 @@ struct ArrangementInfo
     std::string sngName; // archive entry holding the notes
     std::string trackName;
     TrackRole role = TrackRole::other;
-    int midiProgram = 27;
+    int midiProgram = 27; // for the tone it starts with
+    std::array<int, 4> tonePrograms { -1, -1, -1, -1 }; // for the tones it switches to; -1 = none
     int pitchShift = 0; // semitones the whole tuning is off concert pitch
+    bool tunedAsBass = false; // its tuning counts from a bass, not from a guitar
 };
 
 struct SongManifest

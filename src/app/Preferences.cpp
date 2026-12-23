@@ -35,6 +35,13 @@ void Preferences::addPage(const juce::String& name, std::unique_ptr<juce::Compon
         list_.selectRow(0);
 }
 
+void Preferences::showPage(const juce::String& name)
+{
+    for (int i = 0; i < getNumRows(); ++i)
+        if (pages_[static_cast<std::size_t>(i)].name == name)
+            showPage(i);
+}
+
 void Preferences::selectedRowsChanged(int row)
 {
     for (int i = 0; i < getNumRows(); ++i)

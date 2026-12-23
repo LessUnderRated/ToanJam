@@ -3,6 +3,7 @@
 #include "app/AppSettings.h"
 #include "app/FileAssociation.h"
 #include "app/MainComponent.h"
+#include "plugins/PluginScan.h"
 
 namespace
 {
@@ -49,10 +50,13 @@ class ToanJamApplication final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return false; }
+    // Except to examine plugins, which the running app starts itself for.
+    bool moreThanOneInstanceAllowed() override { return toanjam::isPluginScanCommand(getCommandLineParameters()); }
 
     void initialise(const juce::String& commandLine) override
     {
+        if (toanjam::isPluginScanCommand(commandLine))
+            toanjam::runPluginScan(commandLine);
         settings_ = std::make_unique<toanjam::AppSettings>();
         window_ = std::make_unique<MainWindow>(*settings_);
         openFrom(commandLine);

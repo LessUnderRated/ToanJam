@@ -18,6 +18,7 @@ public:
 
     void addPage(const juce::String& name, std::unique_ptr<juce::Component> page);
     void showPage(int index) { list_.selectRow(index); }
+    void showPage(const juce::String& name);
     int getNumRows() override { return static_cast<int>(pages_.size()); }
 
     void paint(juce::Graphics& g) override;

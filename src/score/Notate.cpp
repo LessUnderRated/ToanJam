@@ -21,6 +21,7 @@ constexpr double kStruckSec = 0.12;          // shorter notes were hit and not h
 constexpr double kSyncToleranceSec = 0.0005; // beats further off an even bar get their own sync point
 constexpr double kTempoToleranceSec = 0.02;  // sync points carry the exact time, tempo marks only need to read well
 constexpr double kSameMomentSec = 0.002;     // times in the source are rounded
+constexpr double kSlideReachSec = 0.75;      // a slide does not lead to a note that comes later than this
 constexpr int kSixteenth = kTicksPerQuarter / 4;
 constexpr int kDynamicStep = 16;
 
@@ -229,7 +230,11 @@ private:
         if (hasTechnique(n.techniques, Technique::tremoloPicking))
             written.tremoloPickingDenominator = 32;
         if (last && n.slideTo >= 0 && n.slideTo != n.fret)
+        {
             written.slide = slideOf(n);
+            if (written.slide == SlideType::outUp || written.slide == SlideType::outDown)
+                written.slideOutFret = n.slideTo;
+        }
         if (n.chordId < 0 || source_.chordTemplates.size() <= static_cast<std::size_t>(n.chordId)
             || source_.chordTemplates[static_cast<std::size_t>(n.chordId)].name.empty())
             written.leftHandFinger = n.leftHandFinger; // named chords carry their own fingering
@@ -246,7 +251,8 @@ private:
         {
             const auto next = std::find_if(source_.notes.begin() + (&n - source_.notes.data()) + 1, source_.notes.end(),
                                            [&](const Note& other) { return other.stringIndex == n.stringIndex; });
-            if (next != source_.notes.end() && next->fret == n.slideTo)
+            if (next != source_.notes.end() && next->fret == n.slideTo
+                && next->timeSec - n.timeSec - n.durationSec < kSlideReachSec)
                 return hasTechnique(n.techniques, Technique::linkNext) ? SlideType::legato : SlideType::shift;
         }
         return n.slideTo > n.fret ? SlideType::outUp : SlideType::outDown;
