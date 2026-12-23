@@ -27,10 +27,11 @@ class HighwayScene
 public:
     void build(const PreparedSong& song, const HighwaySettings& settings, const FrameState& frame);
 
-    // In painting order, which is what keeps the numbers readable: nothing on the board can
-    // cover a tile, and nothing at all can cover a number.
+    // In painting order. The strings are in front of the tiles, which come from behind them, and
+    // nothing at all can cover a number.
     const Mesh<FlatVertex>& board() const { return board_; }
     const Mesh<SolidVertex>& tiles() const { return tiles_; }
+    const Mesh<FlatVertex>& strings() const { return strings_; }
     const Mesh<FlatVertex>& numbers() const { return numbers_; }
     const Mesh<FlatVertex>& overlay() const { return overlay_; } // x and y in picture heights from the middle
 
@@ -44,6 +45,7 @@ private:
     Camera camera_ { {}, {}, 1.0f, 1.0f };
     Mesh<FlatVertex> board_;
     Mesh<SolidVertex> tiles_;
+    Mesh<FlatVertex> strings_;
     Mesh<FlatVertex> numbers_;
     Mesh<FlatVertex> overlay_;
 };

@@ -12,6 +12,8 @@ void visitFields(Settings& s, Visit&& visit)
     visit("look", s.look, HighwayLook::stage, HighwayLook::lane);
     visit("cameraHeight", s.cameraHeight, HighwayCameraHeight::low, HighwayCameraHeight::high);
     visit("revealSeconds", s.revealSeconds, HighwaySettings::kMinReveal, HighwaySettings::kMaxReveal);
+    visit("noteTransparency", s.noteTransparency, 0.0f, HighwaySettings::kMaxTransparency);
+    visit("stringTransparency", s.stringTransparency, 0.0f, HighwaySettings::kMaxTransparency);
     visit("camera", s.camera, HighwayCamera::still, HighwayCamera::followHand);
     visit("glow", s.glow, HighwayGlow::none, HighwayGlow::soft);
     visit("visibleSeconds", s.visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds);

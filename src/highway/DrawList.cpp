@@ -137,6 +137,8 @@ Outline pointedBar(float w, float h, float point)
 
 void addSolid(Mesh<SolidVertex>& mesh, const Outline& o, Vec3 centre, float halfDepth, float bevel, float tilt, Ink ink)
 {
+    constexpr float kBottomLight = 0.68f;
+    const auto top = *std::max_element(o.y, o.y + o.count);
     const auto cosine = std::cos(tilt);
     const auto sine = std::sin(tilt);
     const auto tilted = [=](Vec3 v) { return Vec3 { v.x, v.y * cosine - v.z * sine, v.z * cosine + v.y * sine }; };
@@ -151,7 +153,8 @@ void addSolid(Mesh<SolidVertex>& mesh, const Outline& o, Vec3 centre, float half
         {
             const auto p = centre + tilted({ o.x[i] - o.nx[i] * inset, o.y[i] - o.ny[i] * inset, z });
             const auto n = tilted({ o.nx[i] * sideways, o.ny[i] * sideways, ahead });
-            mesh.vertices.push_back({ p.x, p.y, p.z, n.x, n.y, n.z, ink.r, ink.g, ink.b, ink.a });
+            const auto shade = ink.lit(lerp(kBottomLight, 1.0f, 0.5f + 0.5f * o.y[i] / top));
+            mesh.vertices.push_back({ p.x, p.y, p.z, n.x, n.y, n.z, shade.r, shade.g, shade.b, shade.a });
         }
     };
     ring(bevel, -halfDepth, 0.0f, -1.0f);

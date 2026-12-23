@@ -18,6 +18,7 @@ constexpr float kWidthOfCell = 0.92f;
 constexpr float kNumberHeight = 0.28f;
 constexpr float kFrameNumberHeight = 0.235f; // inside the border of a dark tile
 constexpr float kBorder = 0.055f;
+constexpr float kDim = 0.92f; // against the strings, which are to stand out
 const Ink kDarkInk { 0.0021f, 0.0027f, 0.0037f };
 const Ink kDeadInk { 0.40f, 0.43f, 0.48f };
 
@@ -33,10 +34,11 @@ juce::String numberText(const SceneContext& c, const PreparedNote& note)
 void drawTile(const SceneContext& c, const Tile& tile, Mesh<SolidVertex>& solids)
 {
     const auto& note = *tile.note;
-    const auto ink = (note.has(Technique::mute) ? kDeadInk : c.noteInk(note)).lit(nearness(note.startSec - c.now()));
+    const auto ink = (note.has(Technique::mute) ? kDeadInk : c.noteInk(note)).lit(kDim * nearness(note.startSec - c.now()));
+    const auto opacity = 1.0f - c.settings.noteTransparency;
     const auto add = [&](const Outline& outline, float forward, const Ink& colour, float bevel)
     {
-        addSolid(solids, outline, tile.centre + Tile::front() * forward, tile.halfDepth, bevel, Tile::kLean, colour);
+        addSolid(solids, outline, tile.centre + Tile::front() * forward, tile.halfDepth, bevel, Tile::kLean, colour.withAlpha(opacity));
     };
     if (tile.bar)
     {
@@ -255,9 +257,11 @@ void drawFootprints(const SceneContext& c, const std::vector<Tile>& tiles, FlatP
 
 void drawNumbers(const SceneContext& c, const std::vector<TileText>& texts, FlatPainter& numbers)
 {
-    const auto ink = c.style.darkTiles ? ink::white : kDarkInk;
+    // Dark writing needs a tile behind it that is still bright.
+    const auto faint = c.settings.noteTransparency > 0.45f;
+    const auto ink = c.style.darkTiles || faint ? ink::white : kDarkInk;
     for (const auto& entry : texts)
-        numbers.text(entry.text, entry.origin, Tile::up(), entry.height, Align::centre, ink.withAlpha(entry.alpha), 0.0f);
+        numbers.text(entry.text, entry.origin, Tile::up(), entry.height, Align::centre, ink.withAlpha(entry.alpha), faint ? 0.8f : 0.0f);
 }
 
 } // namespace toanjam::highway

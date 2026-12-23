@@ -129,7 +129,8 @@ void drawGhostNotes(const SceneContext& context, const PreparedTrack& ghost, Fla
 void drawChords(const SceneContext& context, FlatPainter& board); // frames, bars, and strips to hold
 void drawFootprints(const SceneContext& context, const std::vector<Tile>& tiles, FlatPainter& board); // where tiles stand
 void drawTrails(const SceneContext& context, FlatPainter& board);
-void drawFretboard(const SceneContext& context, FlatPainter& board);
+void drawFretboard(const SceneContext& context, FlatPainter& board); // and what glows around its strings
+void drawStrings(const SceneContext& context, FlatPainter& strings);
 void drawHits(const SceneContext& context, FlatPainter& board);
 // Chord names, bends and the like. They give way to tiles.
 void drawSigns(const SceneContext& context, const std::vector<Tile>& tiles, TextAtlas& atlas, FlatPainter& board);

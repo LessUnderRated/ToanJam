@@ -36,10 +36,13 @@ struct HighwaySettings
     static constexpr float kMaxSeconds = 8.0f;
     static constexpr float kMinReveal = 0.5f;
     static constexpr float kMaxReveal = 4.0f;
+    static constexpr float kMaxTransparency = 0.8f;
 
     HighwayLook look = HighwayLook::stage;
     HighwayCameraHeight cameraHeight = HighwayCameraHeight::low;
     float revealSeconds = 1.8f; // a note opens from a dash into its numbered tile this long before it is played
+    float noteTransparency = 0.15f; // of the blocks; their numbers stay solid
+    float stringTransparency = 0.0f;
     bool leftHanded = false; // mirrors the neck, so that the nut is on the right
     bool lowStringAtBottom = false;
     HighwayCamera camera = HighwayCamera::still;

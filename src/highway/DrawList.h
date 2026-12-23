@@ -120,7 +120,7 @@ Outline roundedBox(float halfWidth, float halfHeight, float corner);
 Outline pointedBar(float halfWidth, float halfHeight, float point); // ends taper to a point
 
 // Appends the outline pushed through halfDepth both ways, with bevelled front and back edges.
-// tilt leans the top away from the player, in radians.
+// tilt leans the top away from the player, in radians. The colour darkens towards the bottom.
 void addSolid(Mesh<SolidVertex>& mesh, const Outline& outline, Vec3 centre, float halfDepth, float bevel, float tilt, Ink ink);
 
 } // namespace toanjam::highway

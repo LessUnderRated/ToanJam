@@ -65,21 +65,24 @@ in vec3 normal;
 in vec4 colour;
 out vec3 world;
 out vec3 facing;
-flat out vec4 tint; // interpolating would make opaque tiles let a trace of light through
+out vec3 body;
+flat out float cover; // interpolating would make opaque tiles let a trace of light through
 uniform mat4 matrix;
 void main()
 {
     gl_Position = matrix * vec4(position, 1.0);
     world = position;
     facing = normal;
-    tint = colour;
+    body = colour.rgb;
+    cover = colour.a;
 }
 )";
 
 inline constexpr const char* kSolidFragment = R"(
 in vec3 world;
 in vec3 facing;
-flat in vec4 tint;
+in vec3 body;
+flat in float cover;
 out vec4 result;
 uniform vec3 eye;
 uniform vec2 fog;
@@ -88,15 +91,14 @@ void main()
     vec3 n = normalize(facing);
     vec3 v = normalize(eye - world);
     vec3 l = normalize(vec3(-0.30, 0.90, -0.36));
-    // The face towards the player has the colour itself, so that the contrast with the number on
-    // it is the one the palette was chosen for. The top catches the light, the rest is in shade.
+    // The top catches the light, the sides are in shade.
     vec3 share = n * n;
     float light = share.z + share.x * (n.x < 0.0 ? 0.42 : 0.26) + share.y * (n.y > 0.0 ? 1.0 : 0.12);
-    float sheen = n.y > 0.0 ? 0.38 * share.y : 0.0;
+    float sheen = n.y > 0.0 ? 0.22 * share.y : 0.0;
     float gloss = pow(max(dot(n, normalize(l + v)), 0.0), 60.0);
     float clear = 1.0 - smoothstep(fog.x, fog.y, world.z);
-    float a = tint.a * clear * clear;
-    result = vec4((mix(tint.rgb * light, vec3(1.0), sheen) + vec3(0.10) * gloss) * a, a);
+    float a = cover * clear * clear;
+    result = vec4((mix(body * light, vec3(1.0), sheen) + vec3(0.10) * gloss) * a, a);
 }
 )";
 

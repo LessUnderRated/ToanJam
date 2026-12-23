@@ -11,7 +11,7 @@ constexpr int kWidth = 320;
 constexpr int kRowHeight = 30;
 constexpr int kGroupGap = 14;
 constexpr int kMargin = 16;
-constexpr int kLabelWidth = 104;
+constexpr int kLabelWidth = 128;
 constexpr int kValueWidth = 46;
 
 // Buttons side by side of which exactly one is on.
@@ -56,6 +56,8 @@ HighwaySettingsPanel::HighwaySettingsPanel(const HighwaySettings& settings)
     addChoice("Look", &HighwaySettings::look, { "Stage", "Lane" });
     addChoice("Camera height", &HighwaySettings::cameraHeight, { "Low", "High" });
     addSlider("Notes open", &HighwaySettings::revealSeconds, HighwaySettings::kMinReveal, HighwaySettings::kMaxReveal, true);
+    addSlider("Note transparency", &HighwaySettings::noteTransparency, 0.0f, HighwaySettings::kMaxTransparency, false);
+    addSlider("String transparency", &HighwaySettings::stringTransparency, 0.0f, HighwaySettings::kMaxTransparency, false);
     addSwitch("Left-handed", &HighwaySettings::leftHanded);
     addSwitch("Low string at the bottom", &HighwaySettings::lowStringAtBottom);
     addChoice("Camera moves", &HighwaySettings::camera, { "Never", "With the hand" });
@@ -65,9 +67,9 @@ HighwaySettingsPanel::HighwaySettingsPanel(const HighwaySettings& settings)
     rows_.back().startsGroup = true;
     addSwitch("Colour-blind safe colours", &HighwaySettings::colourBlindPalette);
     addSwitch("Show the other guitar", &HighwaySettings::ghostNotes);
-    addSlider("Fret grid", &HighwaySettings::gridBrightness, 0.0f, 2.0f, false);
+    addSlider("Grid brightness", &HighwaySettings::gridBrightness, 0.0f, 2.0f, false);
     rows_.back().startsGroup = true;
-    addSlider("Strings", &HighwaySettings::stringBrightness, 0.0f, 2.0f, false);
+    addSlider("String brightness", &HighwaySettings::stringBrightness, 0.0f, 2.0f, false);
 
     resetButton_.onClick = [this]
     {

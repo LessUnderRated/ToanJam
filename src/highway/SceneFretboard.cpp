@@ -45,17 +45,40 @@ Ringing ringingOn(const SceneContext& c, int stringIndex)
     return result;
 }
 
+Ink inkOfString(const SceneContext& c, int s)
+{
+    return (c.track.percussion ? ink::silver : stringInk(c.track.slots[static_cast<std::size_t>(s)], c.settings.colourBlindPalette))
+        .lit(c.settings.stringBrightness)
+        .faded(1.0f - c.settings.stringTransparency);
+}
+
+Vec3 bridgeEnd(const SceneLayout& layout, int s)
+{
+    return { layout.wireX(static_cast<float>(layout.fretCount())) + kOverhang * layout.towardsBridge(), layout.stringY(s), 0.0f };
+}
+
+// Light around the part that rings.
+void drawStringGlow(const SceneContext& c, int s, FlatPainter& board)
+{
+    const auto ringing = ringingOn(c, s);
+    if (ringing.level <= 0.0f)
+        return;
+    const auto ink = inkOfString(c, s);
+    const Vec3 nut { c.layout.wireX(0.0f), c.layout.stringY(s), 0.0f };
+    board.line(ringing.open ? nut : ringing.finger, bridgeEnd(c.layout, s), 0.34f, ink.withAlpha(0.22f * ringing.level * ink.a),
+               ink.withAlpha(0.0f), { Shape::line, 1.0f, 0.0f, 1.0f });
+}
+
 void drawString(const SceneContext& c, int s, FlatPainter& board)
 {
     const auto& layout = c.layout;
     const auto index = static_cast<std::size_t>(s);
-    const auto ink = (c.track.percussion ? ink::silver : stringInk(c.track.slots[index], c.settings.colourBlindPalette))
-                         .lit(c.settings.stringBrightness);
+    const auto ink = inkOfString(c, s);
     const auto width = 0.026f + 0.00098f * c.track.gauges[index];
     const auto y = layout.stringY(s);
     const Vec3 nut { layout.wireX(0.0f), y, 0.0f };
     const Vec3 behindNut { nut.x - kOverhang * layout.towardsBridge(), y, 0.0f };
-    const Vec3 bridge { layout.wireX(static_cast<float>(layout.fretCount())) + kOverhang * layout.towardsBridge(), y, 0.0f };
+    const auto bridge = bridgeEnd(layout, s);
     const auto rod = [&](Vec3 a, Vec3 b, float ring) { board.line(a, b, width, ink, ink, { Shape::string, ring }); };
 
     const auto ringing = ringingOn(c, s);
@@ -71,8 +94,6 @@ void drawString(const SceneContext& c, int s, FlatPainter& board)
     const auto finger = ringing.open ? nut : ringing.finger;
     if (!ringing.open)
         rod(nut, finger, 0.0f);
-    if (c.softGlow())
-        board.line(finger, bridge, 0.34f, ink.withAlpha(0.22f * ringing.level), ink.withAlpha(0.0f), { Shape::line, 1.0f, 0.0f, 1.0f });
 
     constexpr int kParts = 16;
     const auto phase = 0.055f * ringing.swing * std::cos(ringing.ageSec * 74.0f);
@@ -119,8 +140,15 @@ void drawFretboard(const SceneContext& c, FlatPainter& board)
 
     const auto nut = layout.wireX(0.0f);
     board.line({ nut, bottom, 0.0f }, { nut, top, 0.0f }, 0.13f, ink::bone, ink::bone, { Shape::line, 0.1f });
-    for (int s = 0; s < layout.stringCount(); ++s)
-        drawString(c, s, board);
+    if (c.softGlow())
+        for (int s = 0; s < layout.stringCount(); ++s)
+            drawStringGlow(c, s, board);
+}
+
+void drawStrings(const SceneContext& c, FlatPainter& strings)
+{
+    for (int s = 0; s < c.layout.stringCount(); ++s)
+        drawString(c, s, strings);
 }
 
 float fretRowTop(const SceneContext& c)

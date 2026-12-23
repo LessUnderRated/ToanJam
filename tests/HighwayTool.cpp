@@ -58,6 +58,8 @@ HighwaySettings settingsFrom(const juce::StringArray& arguments)
     settings.ghostNotes = arguments.contains("ghost");
     settings.visibleSeconds = option(arguments, "seconds", juce::String(settings.visibleSeconds)).getFloatValue();
     settings.revealSeconds = option(arguments, "reveal", juce::String(settings.revealSeconds)).getFloatValue();
+    settings.noteTransparency = option(arguments, "transparency", juce::String(settings.noteTransparency)).getFloatValue();
+    settings.stringTransparency = option(arguments, "stringtransparency", "0").getFloatValue();
     settings.gridBrightness = option(arguments, "grid", "1").getFloatValue();
     settings.stringBrightness = option(arguments, "strings", "1").getFloatValue();
     return settings;

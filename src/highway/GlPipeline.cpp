@@ -260,17 +260,22 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame)
     placeInWorld();
     drawFlat(scene.board());
 
-    // Tiles go over all of the board, and only hide each other.
+    // Tiles go over all of the board. Finding the nearest surfaces first lets the board show
+    // through a transparent tile, but not its own far sides or the tiles behind it.
     use(solid);
     placeInWorld();
     const auto eye = scene.camera().eye();
     glUniform3f(uniform("eye"), eye.x, eye.y, eye.z);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    drawSolid(scene.tiles());
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     drawSolid(scene.tiles());
     glDisable(GL_DEPTH_TEST);
 
     use(flat);
+    drawFlat(scene.strings());
     drawFlat(scene.numbers());
     const float overlay[] = { 2.0f / aspect, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f,
                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };

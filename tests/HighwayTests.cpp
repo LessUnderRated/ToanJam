@@ -395,11 +395,14 @@ private:
                     settings.look = look;
                     settings.colourBlindPalette = colourBlind;
                     settings.revealSeconds = 4.0f;
-                    settings.gridBrightness = settings.stringBrightness = 0.0f;
+                    settings.noteTransparency = 0.0f;
+                    settings.gridBrightness = 0.0f; // the strings are in front and may differ
                     auto bright = settings;
-                    bright.gridBrightness = bright.stringBrightness = 2.0f;
+                    bright.gridBrightness = 2.0f;
                     bright.glow = HighwayGlow::soft;
 
+                    auto seeThrough = bright;
+                    seeThrough.noteTransparency = HighwaySettings {}.noteTransparency;
                     const auto source = makeHighwayDemoSong();
                     const auto prepared = prepareSong(source, track);
                     capture.setSong(source, track);
@@ -408,6 +411,7 @@ private:
                     {
                         const auto dark = capture.render({ time }, 1900, 800, settings);
                         const auto lit = capture.render({ time }, 1900, 800, bright);
+                        const auto usual = capture.render({ time }, 1900, 800, seeThrough);
                         for (const auto area : numberAreas(*prepared, settings, 1900, 800, time))
                         {
                             if (area.getHeight() < 11)
@@ -417,6 +421,7 @@ private:
                                              + (colourBlind ? ", colour-blind" : "") + ", " + juce::String(time) + " s, "
                                              + area.toString();
                             expect(contrastIn(lit, area) >= 4.5, "contrast " + juce::String(contrastIn(lit, area), 2) + ", " + where);
+                            expect(contrastIn(usual, area) >= 4.0, "see-through contrast " + juce::String(contrastIn(usual, area), 2) + ", " + where);
                             expectEquals(differences(dark, lit, area), 0, where);
                         }
                     }
@@ -434,6 +439,8 @@ private:
         settings.visibleSeconds = 2.5f;
         settings.cameraHeight = HighwayCameraHeight::high;
         settings.glow = HighwayGlow::soft;
+        settings.noteTransparency = 0.35f;
+        settings.stringTransparency = 0.6f;
         const auto xml = settings.toValueTree().toXmlString();
         expect(HighwaySettings::fromValueTree(juce::ValueTree::fromXml(xml)) == settings);
         expect(HighwaySettings::fromValueTree({}) == HighwaySettings {});

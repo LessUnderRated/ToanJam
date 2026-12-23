@@ -117,9 +117,10 @@ void HighwayScene::build(const PreparedSong& song, const HighwaySettings& settin
     const SceneContext context { song, song.track, settings, *style_, frame, layout, camera_ };
 
     FlatPainter board(board_, camera_, atlas_);
+    FlatPainter strings(strings_, camera_, atlas_);
     FlatPainter numbers(numbers_, camera_, atlas_);
     FlatPainter overlay(overlay_, camera_, atlas_);
-    for (auto* painter : { &board, &numbers, &overlay })
+    for (auto* painter : { &board, &strings, &numbers, &overlay })
         painter->clear();
     tiles_.clear();
 
@@ -135,6 +136,7 @@ void HighwayScene::build(const PreparedSong& song, const HighwaySettings& settin
     drawHits(context, board);
     drawSigns(context, tiles, atlas_, board);
     drawTiles(context, tiles, tiles_);
+    drawStrings(context, strings);
     drawNumbers(context, placeNumbers(context, tiles, atlas_), numbers);
     drawFretRow(context, numbers);
     drawOverlay(context, overlay);
