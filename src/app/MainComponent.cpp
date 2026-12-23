@@ -1,814 +1,493 @@
 #include "app/MainComponent.h"
 
+#include "app/FileAssociation.h"
 #include "ingest/CdlcLoader.h"
 #include "song/FixtureSong.h"
-
-#include <array>
-#include <stdexcept>
 
 namespace toanjam
 {
 
-MainComponent::StubPanel::StubPanel(const juce::String& title)
-    : title_(title)
-{
-}
-
-void MainComponent::StubPanel::paint(juce::Graphics& g)
-{
-    g.fillAll(juce::Colours::black);
-    g.setColour(juce::Colour(0xff666666));
-    g.setFont(juce::Font(juce::FontOptions(13.0f)));
-    g.drawFittedText(title_, getLocalBounds(), juce::Justification::centred, 1);
-}
-
-void MainComponent::TimeReadout::setElapsedSec(double seconds)
-{
-    const auto clamped = juce::jmax(0.0, seconds);
-    const auto tenthsTotal = static_cast<int>(clamped * 10.0);
-    const auto tenths = tenthsTotal % 10;
-    const auto totalSec = tenthsTotal / 10;
-    const auto minutes = totalSec / 60;
-    const auto secs = totalSec % 60;
-    auto next = juce::String(minutes) + ":" + juce::String(secs).paddedLeft('0', 2) + "."
-                + juce::String(tenths);
-    if (next == text_)
-        return;
-    text_ = std::move(next);
-    repaint();
-}
-
-void MainComponent::TimeReadout::paint(juce::Graphics& g)
-{
-    auto bounds = getLocalBounds().toFloat();
-    if (bounds.getWidth() < 4.0f || bounds.getHeight() < 4.0f)
-        return;
-
-    constexpr float bezelRadius = 3.0f;
-    g.setColour(juce::Colour(0xff0c0c0c));
-    g.fillRoundedRectangle(bounds, bezelRadius);
-    g.setColour(juce::Colour(0xff2a2a2a));
-    g.drawRoundedRectangle(bounds.reduced(0.5f), bezelRadius, 1.0f);
-
-    auto lcd = bounds.reduced(2.4f, 2.4f);
-    constexpr float lcdRadius = 1.6f;
-
-    juce::ColourGradient lcdGrad(juce::Colour(0xff9a5c24), lcd.getCentreX(), lcd.getY(),
-                                 juce::Colour(0xff6e3c12), lcd.getCentreX(), lcd.getBottom(), false);
-    lcdGrad.addColour(0.42, juce::Colour(0xff87501c));
-    g.setGradientFill(lcdGrad);
-    g.fillRoundedRectangle(lcd, lcdRadius);
-
-    g.setColour(juce::Colour(0x28e08a38));
-    g.drawRoundedRectangle(lcd.reduced(0.4f), lcdRadius, 1.0f);
-
-    g.setColour(juce::Colour(0x66000000));
-    g.fillRect(lcd.getX() + 0.5f, lcd.getY(), lcd.getWidth() - 1.0f, 1.6f);
-    g.setColour(juce::Colour(0x33000000));
-    g.fillRect(lcd.getX(), lcd.getBottom() - 1.4f, lcd.getWidth(), 1.4f);
-
-    auto sheen = lcd.reduced(1.1f, 1.0f);
-    sheen.setHeight(sheen.getHeight() * 0.36f);
-    juce::ColourGradient glass(juce::Colour(0x38e6b070), sheen.getCentreX(), sheen.getY(),
-                               juce::Colour(0x00a86828), sheen.getCentreX(), sheen.getBottom(), false);
-    g.setGradientFill(glass);
-    g.fillRoundedRectangle(sheen, 1.0f);
-
-    auto textArea = lcd.reduced(3.0f, 0.0f).toNearestInt();
-    g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 12.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0x55140804));
-    g.drawFittedText(text_, textArea.translated(0, 1), juce::Justification::centred, 1);
-    g.setColour(juce::Colour(0xff1c0e06));
-    g.drawFittedText(text_, textArea, juce::Justification::centred, 1);
-}
-
 namespace
 {
-constexpr int kTopBarHeight = 38;
-constexpr int kBottomPanelHeight = 140;
-constexpr int kVolumeStripWidth = 76;
-constexpr int kOpacityStripWidth = 76;
+constexpr int kHeaderHeight = 52;
+constexpr int kTransportHeight = 48;
 
-void markMedia(juce::Component& component)
+bool isSongFile(const juce::File& file)
 {
-    component.getProperties().set("media", true);
+    return file.hasFileExtension("psarc");
 }
 
-void placeAligned(int& x, int y, int height, juce::Component& component, int width, int gapAfter)
+void readLibraryMeta(const juce::File& file, LibraryEntry& entry)
 {
-    component.setBounds(x, y, width, height);
-    x += width + gapAfter;
+    if (!file.hasFileExtension("psarc"))
+        return;
+    const auto meta = ingest::readCdlcMeta(file);
+    entry.title = juce::CharPointer_UTF8(meta.title.c_str());
+    entry.artist = juce::CharPointer_UTF8(meta.artist.c_str());
 }
 } // namespace
 
-MainComponent::MainComponent(juce::File initialSong)
-    : highway_(transport_)
+MainComponent::MainComponent(AppSettings& settings)
+    : settings_(settings)
+    , theme_(settings.values().getBoolValue("darkTheme", true))
+    , header_(document_, transport_, commands_)
+    , transportBar_(transport_, commands_)
+    , highway_(transport_)
+    , library_(settings.dataFolder().getChildFile("library.xml"), "*.psarc", readLibraryMeta)
+    , libraryView_(library_)
 {
-    juce::LookAndFeel::setDefaultLookAndFeel(&theme_);
     setLookAndFeel(&theme_);
+    juce::LookAndFeel::setDefaultLookAndFeel(&theme_);
+
+    commands_.registerAllCommandsForTarget(this);
+    commands_.setFirstCommandTarget(this);
+    if (const auto keys = settings_.values().getXmlValue("keyMappings"))
+        commands_.getKeyMappings()->restoreFromXml(*keys);
+    addKeyListener(commands_.getKeyMappings());
+    setApplicationCommandManagerToWatch(&commands_);
     setWantsKeyboardFocus(true);
 
-    for (auto* button : { &openButton_, &editModeButton_, &viewModeButton_, &highwayModeButton_ })
-        addAndMakeVisible(*button);
+    addAndMakeVisible(header_);
+    addAndMakeVisible(transportBar_);
+    addAndMakeVisible(dock_);
+    addAndMakeVisible(highway_);
+    addChildComponent(libraryView_);
 
-    for (auto* label : { &titleLabel_, &timeSigLabel_, &bpmLabel_ })
-        addAndMakeVisible(*label);
+    dock_.onLayoutChanged = [this] { resized(); };
+    dock_.setOpenHeight(settings_.values().getIntValue("dockHeight", 210));
 
-    addAndMakeVisible(levelSlider_);
-    addAndMakeVisible(trackBox_);
-    addAndMakeVisible(ghostButton_);
-    addAndMakeVisible(timeReadout_);
-    addAndMakeVisible(centerStack_);
-    addAndMakeVisible(volumeKnob_);
-    addAndMakeVisible(gridOpacityKnob_);
-    addAndMakeVisible(numberOpacityKnob_);
-    addAndMakeVisible(stringOpacityKnob_);
-    addAndMakeVisible(bottomPanel_);
-
-    centerStack_.addAndMakeVisible(highway_);
-    centerStack_.addChildComponent(editStub_);
-    centerStack_.addChildComponent(viewStub_);
-
-    markMedia(startButton_);
-    markMedia(rewindButton_);
-    markMedia(playButton_);
-    markMedia(forwardButton_);
-    markMedia(endButton_);
-    markMedia(recordButton_);
-    markMedia(loopButton_);
-    markMedia(rateBox_);
-    markMedia(metronomeButton_);
-    markMedia(countInButton_);
-    markMedia(seekSlider_);
-    for (auto* control : { static_cast<juce::Component*>(&startButton_),
-                           static_cast<juce::Component*>(&rewindButton_),
-                           static_cast<juce::Component*>(&playButton_),
-                           static_cast<juce::Component*>(&forwardButton_),
-                           static_cast<juce::Component*>(&endButton_),
-                           static_cast<juce::Component*>(&recordButton_),
-                           static_cast<juce::Component*>(&loopButton_),
-                           static_cast<juce::Component*>(&rateBox_),
-                           static_cast<juce::Component*>(&metronomeButton_),
-                           static_cast<juce::Component*>(&countInButton_),
-                           static_cast<juce::Component*>(&seekSlider_) })
-        addAndMakeVisible(*control);
-
-    bottomPanel_.addAndMakeVisible(mixerStub_);
-    bottomPanel_.addChildComponent(scoreStub_);
-    bottomPanel_.addChildComponent(timelineStub_);
-    bottomPanel_.addChildComponent(pluginStub_);
-    bottomPanel_.addAndMakeVisible(bottomPanelSelector_);
-    bottomPanelSelector_.getProperties().set("panelSelector", true);
-    bottomPanelSelector_.addItem("Mixer", 1);
-    bottomPanelSelector_.addItem("Score", 2);
-    bottomPanelSelector_.addItem("Timeline", 3);
-    bottomPanelSelector_.addItem("Plugins", 4);
-    bottomPanelSelector_.setSelectedId(1, juce::dontSendNotification);
-    bottomPanelSelector_.onChange = [this] { setBottomPage(bottomPanelSelector_.getSelectedId()); };
-    setBottomPage(1);
-
-    titleLabel_.setFont(juce::Font(juce::FontOptions(13.0f)));
-    titleLabel_.setJustificationType(juce::Justification::centredLeft);
-    titleLabel_.setColour(juce::Label::textColourId, juce::Colour(0xfff2f2f2));
-    titleLabel_.setMinimumHorizontalScale(0.45f);
-
-    timeSigLabel_.setFont(juce::Font(juce::FontOptions(12.0f)));
-    timeSigLabel_.setJustificationType(juce::Justification::centred);
-    timeSigLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff8a8a8a));
-
-    bpmLabel_.setFont(juce::Font(juce::FontOptions(12.0f)));
-    bpmLabel_.setJustificationType(juce::Justification::centred);
-    bpmLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff8a8a8a));
-
-    initSessionSettings();
-    loadSessionSettings();
-
-    levelSlider_.setSliderStyle(juce::Slider::LinearVertical);
-    levelSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    levelSlider_.setRange(0.0, 1.0, 0.01);
-    levelSlider_.setValue(volumeKnob_.getValue(), juce::dontSendNotification);
-    auto applyOutputGain = [this](float gain, bool fromKnob)
+    libraryView_.setFolders(settings_.libraryFolders());
+    libraryView_.onOpen = [this](const juce::File& file) { openFile(file); };
+    libraryView_.onClose = [this] { showLibrary(false); };
+    libraryView_.onFoldersChanged = [this](const juce::StringArray& folders)
     {
-        transport_.setOutputGain(gain);
-        if (fromKnob)
-            levelSlider_.setValue(gain, juce::dontSendNotification);
-        else
-            volumeKnob_.setValue(gain, juce::dontSendNotification);
-        persistSessionSettings();
+        settings_.setLibraryFolders(folders);
+        libraryView_.setFolders(folders);
+        library_.scan(folders);
     };
-    levelSlider_.onValueChange = [this, applyOutputGain]
-    {
-        applyOutputGain(static_cast<float>(levelSlider_.getValue()), false);
-    };
-    volumeKnob_.onValueChange = [this, applyOutputGain]
-    {
-        applyOutputGain(volumeKnob_.getValue(), true);
-    };
-    transport_.setOutputGain(volumeKnob_.getValue());
+    if (!settings_.libraryFolders().isEmpty())
+        library_.scan(settings_.libraryFolders());
 
-    gridOpacityKnob_.onValueChange = [this]
-    {
-        highway_.setGridOpacity(gridOpacityKnob_.getValue());
-        persistSessionSettings();
-    };
-    stringOpacityKnob_.onValueChange = [this]
-    {
-        highway_.setStringOpacity(stringOpacityKnob_.getValue());
-        persistSessionSettings();
-    };
-    numberOpacityKnob_.onValueChange = [this]
-    {
-        highway_.setNumberOpacity(numberOpacityKnob_.getValue());
-        persistSessionSettings();
-    };
-    highway_.setGridOpacity(gridOpacityKnob_.getValue());
-    highway_.setStringOpacity(stringOpacityKnob_.getValue());
-    highway_.setNumberOpacity(numberOpacityKnob_.getValue());
+    ChannelState master;
+    master.gain = static_cast<float>(settings_.values().getDoubleValue("masterGain", 0.8));
+    transport_.setChannel(ChannelId::master, master);
 
-    seekSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
-    seekSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    seekSlider_.getProperties().set("compactSeek", true);
-    seekSlider_.onDragStart = [this]
-    {
-        scrubbing_ = true;
-        resumeAfterScrub_ = transport_.isPlaying();
-        if (resumeAfterScrub_)
-            transport_.pause();
-    };
-    seekSlider_.onValueChange = [this]
-    {
-        if (scrubbing_ || seekSlider_.isMouseButtonDown())
-            transport_.seek(seekSlider_.getValue());
-    };
-    seekSlider_.onDragEnd = [this]
-    {
-        transport_.seek(seekSlider_.getValue());
-        if (resumeAfterScrub_)
-            transport_.play();
-        resumeAfterScrub_ = false;
-        scrubbing_ = false;
-    };
-
-    rateBox_.addItem("0.5x", 1);
-    rateBox_.addItem("0.75x", 2);
-    rateBox_.addItem("1x", 3);
-    rateBox_.addItem("1.25x", 4);
-    rateBox_.setSelectedId(3, juce::dontSendNotification);
-    trackBox_.setTextWhenNothingSelected("Arrangement");
-    trackBox_.onChange = [this]
-    {
-        const auto id = trackBox_.getSelectedId();
-        if (id > 0)
-            document_.setActiveTrackIndex(static_cast<std::size_t>(id - 1));
-    };
-    ghostButton_.setClickingTogglesState(true);
-    ghostButton_.setTooltip("Show the other guitar as grey ghost notes");
-    ghostButton_.onClick = [this]
-    {
-        highway_.setGhostNotesVisible(ghostButton_.getToggleState());
-    };
-    rateBox_.onChange = [this]
-    {
-        const auto rates = std::array { 0.5, 0.75, 1.0, 1.25 };
-        const auto index = juce::jlimit(0, 3, rateBox_.getSelectedId() - 1);
-        transport_.setPlaybackRate(rates[static_cast<std::size_t>(index)]);
-    };
-
-    playButton_.getProperties().set("emphasis", false);
-    recordButton_.setComponentID("record");
-
-    highwayModeButton_.setClickingTogglesState(true);
-    highwayModeButton_.setToggleState(true, juce::dontSendNotification);
-    editModeButton_.setClickingTogglesState(true);
-    viewModeButton_.setClickingTogglesState(true);
-
-    editModeButton_.onClick = [this] { setViewMode(ViewMode::edit); };
-    viewModeButton_.onClick = [this] { setViewMode(ViewMode::view); };
-    highwayModeButton_.onClick = [this] { setViewMode(ViewMode::highway3d); };
-
-    openButton_.onClick = [this]
-    {
-        auto chooser = std::make_shared<juce::FileChooser>("Open song", juce::File(),
-                                                          "*.gp5;*.gp;*.psarc;*.xml");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                             [this, chooser](const juce::FileChooser& fc)
-                             {
-                                 const auto file = fc.getResult();
-                                 if (file == juce::File())
-                                     return;
-
-                                 loadSongFile(file);
-                             });
-    };
-
-    recordButton_.onClick = [this] { showStubMessage("Recorder"); };
-
-    startButton_.onClick = [this] { transport_.seek(0.0); };
-    rewindButton_.onClick = [this] { transport_.seek(transport_.getPositionSec() - 2.0); };
-    playButton_.onClick = [this]
-    {
-        transport_.togglePlayPause();
-        playButton_.setButtonText(transport_.isPlaying() ? "Pause" : "Play");
-        playButton_.getProperties().set("emphasis", transport_.isPlaying());
-        playButton_.repaint();
-    };
-    forwardButton_.onClick = [this] { transport_.seek(transport_.getPositionSec() + 2.0); };
-    endButton_.onClick = [this] { transport_.seek(transport_.getDurationSec()); };
-
-    loopButton_.onClick = [this]
-    {
-        if (loopButton_.getToggleState())
-            transport_.setLoopRegion(0.0, transport_.getDurationSec() * 0.5, true);
-        else
-            transport_.clearLoop();
-    };
-
-    transport_.setListener([this] { updateTimeDisplay(); });
     document_.addListener(this);
-
-    if (initialSong.existsAsFile())
-        loadSongFile(initialSong);
-    else if (const auto defaultPsarc = ingest::findDefaultPsarc(); defaultPsarc.existsAsFile())
-        loadSongFile(defaultPsarc);
-    else
-        document_.openSong(makeFixtureSong());
-
-    setViewMode(ViewMode::highway3d);
+    document_.openSong(makeFixtureSong());
+    setViewMode(ViewMode::highway);
     setSize(1280, 800);
     startTimerHz(30);
-
-    const auto disableFocus = [](auto& self, juce::Component& component) -> void
-    {
-        component.setWantsKeyboardFocus(false);
-        for (auto* child : component.getChildren())
-            self(self, *child);
-    };
-    for (auto* child : getChildren())
-        disableFocus(disableFocus, *child);
 }
 
 MainComponent::~MainComponent()
 {
+    ++openRequest_;
+    loader_.removeAllJobs(true, 30000);
+
+    auto& values = settings_.values();
+    values.setValue("dockHeight", dock_.openHeight());
+    values.setValue("masterGain", transport_.getChannel(ChannelId::master).gain);
+    if (const auto keys = commands_.getKeyMappings()->createXml(true))
+        values.setValue("keyMappings", keys.get());
+
     document_.removeListener(this);
-    persistSessionSettings();
-    appProperties_.saveIfNeeded();
+    setApplicationCommandManagerToWatch(nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
 
-void MainComponent::initSessionSettings()
+// ---------------------------------------------------------------- Opening files
+
+void MainComponent::openFile(const juce::File& file)
 {
-    juce::PropertiesFile::Options options;
-    options.applicationName = "ToanJam";
-    options.filenameSuffix = "settings";
-    options.osxLibrarySubFolder = "Application Support";
-    options.folderName = "ToanJam";
-    appProperties_.setStorageParameters(options);
-}
-
-void MainComponent::loadSessionSettings()
-{
-    auto* settings = appProperties_.getUserSettings();
-    if (settings == nullptr)
-        return;
-
-    const auto volume = juce::jlimit(0.0f, 1.0f, static_cast<float>(settings->getDoubleValue("volume", 0.5)));
-    const auto grid = juce::jlimit(0.0f, 1.0f, static_cast<float>(settings->getDoubleValue("gridOpacity", 0.42)));
-    const auto strings = juce::jlimit(0.0f, 1.0f, static_cast<float>(settings->getDoubleValue("stringOpacity", 0.70)));
-    const auto numbers = juce::jlimit(0.0f, 1.0f, static_cast<float>(settings->getDoubleValue("numberOpacity", 1.0)));
-
-    volumeKnob_.setValue(volume, juce::dontSendNotification);
-    gridOpacityKnob_.setValue(grid, juce::dontSendNotification);
-    numberOpacityKnob_.setValue(numbers, juce::dontSendNotification);
-    stringOpacityKnob_.setValue(strings, juce::dontSendNotification);
-}
-
-void MainComponent::persistSessionSettings()
-{
-    auto* settings = appProperties_.getUserSettings();
-    if (settings == nullptr)
-        return;
-
-    settings->setValue("volume", static_cast<double>(volumeKnob_.getValue()));
-    settings->setValue("gridOpacity", static_cast<double>(gridOpacityKnob_.getValue()));
-    settings->setValue("numberOpacity", static_cast<double>(numberOpacityKnob_.getValue()));
-    settings->setValue("stringOpacity", static_cast<double>(stringOpacityKnob_.getValue()));
-}
-
-void MainComponent::loadSongFile(const juce::File& file)
-{
-    if (!file.hasFileExtension("psarc"))
+    whenSafeToClose([this, file]
     {
-        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, "Import",
-                                               "Import for " + file.getFileName() + " is not implemented yet.");
+        const auto request = ++openRequest_;
+        loading_ = true;
+        updateTitle();
+        loader_.addJob([safe = juce::Component::SafePointer(this), file, request]
+        {
+            auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file));
+            juce::MessageManager::callAsync([safe, file, request, result]
+            {
+                if (safe == nullptr || safe->openRequest_ != request)
+                    return;
+                safe->finishOpening([safe, file, result]
+                {
+                    safe->document_.openSong(std::move(result->song), file);
+                    safe->settings_.addRecentFile(file);
+                    if (!result->audioError.empty())
+                        safe->showError("No audio", result->audioError);
+                }, result->error);
+            });
+        });
+    });
+}
+
+void MainComponent::finishOpening(std::function<void()> apply, const juce::String& error)
+{
+    loading_ = false;
+    if (error.isEmpty())
+    {
+        apply();
+        showLibrary(false);
+    }
+    else
+    {
+        showError("Could not open the song", error);
+    }
+    updateTitle();
+}
+
+void MainComponent::whenSafeToClose(std::function<void()> action)
+{
+    if (!document_.isModified())
+    {
+        action();
         return;
     }
 
-    auto result = ingest::loadImportedSong(file);
-    if (!result.ok())
+    const auto options = juce::MessageBoxOptions::makeOptionsOkCancel(
+        juce::MessageBoxIconType::QuestionIcon, "Discard changes?",
+        "This song has changes that have not been saved.", "Discard", "Cancel", this);
+    juce::AlertWindow::showAsync(options, [safe = juce::Component::SafePointer(this), action = std::move(action)](int choice)
     {
-        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "Import failed",
-                                               juce::String(result.error));
-        return;
-    }
-
-    document_.openSong(std::move(result.song), file);
-    if (!result.audioError.empty())
-        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, "Audio", juce::String(result.audioError));
+        if (choice == 1 && safe != nullptr)
+            action();
+    });
 }
+
+void MainComponent::chooseFileToOpen()
+{
+    const auto recent = settings_.recentFiles();
+    chooser_ = std::make_unique<juce::FileChooser>("Open song", recent.isEmpty() ? juce::File() : recent[0], "*.psarc");
+    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this](const juce::FileChooser& fc)
+                          {
+                              if (fc.getResult().existsAsFile())
+                                  openFile(fc.getResult());
+                          });
+}
+
+void MainComponent::showError(const juce::String& title, const juce::String& message)
+{
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, title, message, "OK", this);
+}
+
+bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return std::any_of(files.begin(), files.end(), [](const auto& path) { return isSongFile(juce::File(path)); });
+}
+
+void MainComponent::filesDropped(const juce::StringArray& files, int, int)
+{
+    for (const auto& path : files)
+        if (isSongFile(juce::File(path)))
+            return openFile(juce::File(path));
+}
+
+// ---------------------------------------------------------------- Document
 
 void MainComponent::songReplaced()
 {
     const auto song = document_.song();
-    transport_.pause();
+    transport_.stop();
+    transport_.clearLoop();
     transport_.setSong(song);
-    transport_.seek(0.0);
     transport_.loadBackingFile(song->backingAudioPath.value_or(std::string()));
-    rebuildExtraKnobs();
     highway_.setSong(song);
     highway_.setActiveTrackIndex(document_.activeTrackIndex());
-    refreshTrackBox();
-    titleLabel_.setText(juce::String(song->artist) + " - " + juce::String(song->title), juce::dontSendNotification);
-    bpmLabel_.setText(juce::String(song->bpmAt(0.0), 0), juce::dontSendNotification);
-    seekSlider_.setRange(0.0, juce::jmax(0.001, transport_.getDurationSec()), 0.001);
-    seekSlider_.setValue(0.0, juce::dontSendNotification);
-    updateTimeDisplay();
+    header_.refreshSong();
+    header_.update();
+    commands_.commandStatusChanged();
+    updateTitle();
 }
 
 void MainComponent::songEdited()
 {
     transport_.setSong(document_.song());
     highway_.setSong(document_.song());
-    refreshTrackBox();
+    header_.refreshSong();
+    commands_.commandStatusChanged();
+    updateTitle();
 }
 
 void MainComponent::activeTrackChanged()
 {
     highway_.setActiveTrackIndex(document_.activeTrackIndex());
-    refreshTrackBox();
+    header_.refreshSong();
 }
 
-void MainComponent::refreshTrackBox()
+void MainComponent::updateTitle()
 {
-    trackBox_.clear(juce::dontSendNotification);
-
-    if (document_.song()->tracks.empty())
-    {
-        trackBox_.addItem("No tracks", 1);
-        trackBox_.setSelectedId(1, juce::dontSendNotification);
-        trackBox_.setEnabled(false);
-        updateGhostButton();
+    if (!onTitleChanged)
         return;
-    }
-
-    for (std::size_t i = 0; i < document_.song()->tracks.size(); ++i)
-    {
-        auto name = juce::String(document_.song()->tracks[i].name);
-        if (name.isEmpty())
-            name = "Track " + juce::String(static_cast<int>(i + 1));
-        trackBox_.addItem(name, static_cast<int>(i + 1));
-    }
-
-    trackBox_.setEnabled(true);
-    trackBox_.setSelectedId(static_cast<int>(document_.activeTrackIndex() + 1), juce::dontSendNotification);
-    updateGhostButton();
-}
-
-void MainComponent::updateGhostButton()
-{
-    const auto hasPartner = document_.song()->ghostPartnerIndex(document_.activeTrackIndex()).has_value();
-    ghostButton_.setEnabled(hasPartner);
-    if (!hasPartner && ghostButton_.getToggleState())
-    {
-        ghostButton_.setToggleState(false, juce::dontSendNotification);
-        highway_.setGhostNotesVisible(false);
-    }
-}
-
-void MainComponent::setViewMode(ViewMode mode)
-{
-    viewMode_ = mode;
-    editModeButton_.setToggleState(mode == ViewMode::edit, juce::dontSendNotification);
-    viewModeButton_.setToggleState(mode == ViewMode::view, juce::dontSendNotification);
-    highwayModeButton_.setToggleState(mode == ViewMode::highway3d, juce::dontSendNotification);
-
-    highway_.setVisible(mode == ViewMode::highway3d);
-    editStub_.setVisible(mode == ViewMode::edit);
-    viewStub_.setVisible(mode == ViewMode::view);
-
-    const auto showHighwayKnobs = mode == ViewMode::highway3d;
-    gridOpacityKnob_.setVisible(showHighwayKnobs);
-    numberOpacityKnob_.setVisible(showHighwayKnobs);
-    stringOpacityKnob_.setVisible(showHighwayKnobs);
-    resized();
-}
-
-void MainComponent::setBottomPage(int pageId)
-{
-    mixerStub_.setVisible(pageId == 1);
-    scoreStub_.setVisible(pageId == 2);
-    timelineStub_.setVisible(pageId == 3);
-    pluginStub_.setVisible(pageId == 4);
-}
-
-void MainComponent::rebuildExtraKnobs()
-{
-    extraKnobs_.clear();
-    resized();
-    repaint();
-}
-
-void MainComponent::updateTimeDisplay()
-{
-    const auto position = transport_.getPositionSec();
-    timeReadout_.setElapsedSec(position);
-    if (!scrubbing_)
-        seekSlider_.setValue(position, juce::dontSendNotification);
-}
-
-void MainComponent::showStubMessage(const juce::String& feature)
-{
-    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, feature, feature + " is not implemented yet.");
-}
-
-void MainComponent::paint(juce::Graphics& g)
-{
-    g.fillAll(juce::Colours::black);
-    g.setColour(juce::Colour(0xff242424));
-
-    g.fillRect(0, kTopBarHeight, getWidth(), 1);
-    g.fillRect(0, getHeight() - kBottomPanelHeight, getWidth(), 1);
-
-    const auto bottomY = getHeight() - kBottomPanelHeight;
-    auto dividerX = kVolumeStripWidth;
-    g.fillRect(dividerX, bottomY, 1, kBottomPanelHeight);
-    for (size_t i = 0; i < extraKnobs_.size(); ++i)
-    {
-        dividerX += 1 + kVolumeStripWidth;
-        g.fillRect(dividerX, bottomY, 1, kBottomPanelHeight);
-    }
-
-    if (viewMode_ == ViewMode::highway3d)
-        g.fillRect(getWidth() - kOpacityStripWidth * 2, bottomY, 1, kBottomPanelHeight);
-}
-
-void MainComponent::resized()
-{
-    auto bounds = getLocalBounds();
-    auto top = bounds.removeFromTop(kTopBarHeight).reduced(8, 6);
-    const auto y = top.getY();
-    const auto h = top.getHeight();
-
-    openButton_.setBounds(top.removeFromLeft(48));
-    top.removeFromLeft(6);
-    trackBox_.setBounds(top.removeFromLeft(112));
-    top.removeFromLeft(4);
-    ghostButton_.setBounds(top.removeFromLeft(48));
-    top.removeFromLeft(8);
-
-    highwayModeButton_.setBounds(top.removeFromRight(42));
-    viewModeButton_.setBounds(top.removeFromRight(42));
-    editModeButton_.setBounds(top.removeFromRight(42));
-    top.removeFromRight(6);
-    levelSlider_.setBounds(top.removeFromRight(14));
-    top.removeFromRight(6);
-    timeReadout_.setBounds(top.removeFromRight(90));
-    top.removeFromRight(4);
-    bpmLabel_.setBounds(top.removeFromRight(30));
-    timeSigLabel_.setBounds(top.removeFromRight(26));
-    top.removeFromRight(8);
-
-    recordButton_.setBounds(top.removeFromRight(30));
-    top.removeFromRight(3);
-    countInButton_.setBounds(top.removeFromRight(40));
-    top.removeFromRight(3);
-    metronomeButton_.setBounds(top.removeFromRight(40));
-    top.removeFromRight(3);
-    rateBox_.setBounds(top.removeFromRight(46));
-    top.removeFromRight(3);
-    loopButton_.setBounds(top.removeFromRight(40));
-    top.removeFromRight(8);
-
-    constexpr int navW = 24;
-    constexpr int playW = 48;
-    constexpr int gap = 3;
-    const auto seekW = juce::jlimit(72, 128, top.getWidth() / 4);
-    const auto transportW = navW * 4 + playW + gap * 4 + 8 + seekW;
-    auto transport = top.removeFromRight(juce::jmin(transportW, juce::jmax(0, top.getWidth() - 48)));
-    top.removeFromRight(8);
-    titleLabel_.setBounds(top);
-
-    auto x = transport.getX();
-    placeAligned(x, y, h, startButton_, navW, gap);
-    placeAligned(x, y, h, rewindButton_, navW, gap);
-    placeAligned(x, y, h, playButton_, playW, gap);
-    placeAligned(x, y, h, forwardButton_, navW, gap);
-    placeAligned(x, y, h, endButton_, navW, 8);
-    placeAligned(x, y, h, seekSlider_, seekW, 0);
-
-    auto bottomArea = bounds.removeFromBottom(kBottomPanelHeight);
-    volumeKnob_.setBounds(bottomArea.removeFromLeft(kVolumeStripWidth));
-    for (auto& knob : extraKnobs_)
-    {
-        bottomArea.removeFromLeft(1);
-        knob->setBounds(bottomArea.removeFromLeft(kVolumeStripWidth));
-    }
-
-    const auto showHighwayKnobs = viewMode_ == ViewMode::highway3d;
-    if (showHighwayKnobs)
-    {
-        auto opacityArea = bottomArea.removeFromRight(kOpacityStripWidth * 2);
-        auto topRow = opacityArea.removeFromTop(opacityArea.getHeight() / 2);
-        gridOpacityKnob_.setBounds(topRow.removeFromRight(kOpacityStripWidth));
-        numberOpacityKnob_.setBounds(opacityArea.removeFromLeft(kOpacityStripWidth));
-        stringOpacityKnob_.setBounds(opacityArea);
-    }
-
-    bottomPanel_.setBounds(bottomArea);
-
-    auto panelBounds = bottomPanel_.getLocalBounds();
-    bottomPanelSelector_.setBounds(panelBounds.getWidth() - 124, 6, 116, 24);
-    mixerStub_.setBounds(panelBounds);
-    scoreStub_.setBounds(panelBounds);
-    timelineStub_.setBounds(panelBounds);
-    pluginStub_.setBounds(panelBounds);
-
-    centerStack_.setBounds(bounds);
-    highway_.setBounds(centerStack_.getLocalBounds());
-    editStub_.setBounds(centerStack_.getLocalBounds());
-    viewStub_.setBounds(centerStack_.getLocalBounds());
-}
-
-juce::StringArray MainComponent::getMenuBarNames()
-{
-    return { "File", "Edit", "View", "Track", "Transport", "Options", "Tools", "Help" };
-}
-
-juce::PopupMenu MainComponent::getMenuForIndex(int topLevelMenuIndex, const juce::String& menuName)
-{
-    juce::PopupMenu menu;
-
-    if (menuName == "File")
-    {
-        menu.addItem(1, "Open...");
-        menu.addItem(2, "Save...");
-        menu.addSeparator();
-        menu.addItem(3, "Quit");
-    }
-    else if (menuName == "View")
-    {
-        menu.addItem(10, "3D Mode");
-        menu.addItem(11, "Viewer Mode");
-        menu.addItem(12, "Editor Mode");
-    }
-    else if (menuName == "Track")
-    {
-        if (document_.song()->tracks.empty())
-        {
-            menu.addItem(200, "No tracks", false);
-        }
-        else
-        {
-            for (std::size_t i = 0; i < document_.song()->tracks.size(); ++i)
-            {
-                auto name = juce::String(document_.song()->tracks[i].name);
-                if (name.isEmpty())
-                    name = "Track " + juce::String(static_cast<int>(i + 1));
-                menu.addItem(200 + static_cast<int>(i), name, true, i == document_.activeTrackIndex());
-            }
-        }
-    }
-    else if (menuName == "Transport")
-    {
-        menu.addItem(20, "Play / Pause");
-        menu.addItem(21, "Stop");
-    }
-    else
-    {
-        menu.addItem(100 + topLevelMenuIndex, menuName + " (stub)");
-    }
-
-    return menu;
-}
-
-void MainComponent::menuItemSelected(int menuItemID, int topLevelMenuIndex)
-{
-    if (menuItemID == 1)
-        openButton_.triggerClick();
-    else if (menuItemID == 2)
-        showStubMessage("Save");
-    else if (menuItemID == 3)
-        juce::JUCEApplication::getInstance()->systemRequestedQuit();
-    else if (menuItemID == 10)
-        setViewMode(ViewMode::highway3d);
-    else if (menuItemID == 11)
-        setViewMode(ViewMode::view);
-    else if (menuItemID == 12)
-        setViewMode(ViewMode::edit);
-    else if (menuItemID == 20)
-        playButton_.triggerClick();
-    else if (menuItemID == 21)
-        transport_.stop();
-    else if (menuItemID >= 200 && menuItemID < 200 + static_cast<int>(document_.song()->tracks.size()))
-        document_.setActiveTrackIndex(static_cast<std::size_t>(menuItemID - 200));
-    else
-        showStubMessage(getMenuBarNames()[topLevelMenuIndex]);
-}
-
-bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
-{
-    for (const auto& path : files)
-    {
-        const auto ext = juce::File(path).getFileExtension().toLowerCase();
-        if (ext == ".gp5" || ext == ".gp" || ext == ".psarc" || ext == ".xml"
-            || ext == ".musicxml")
-            return true;
-    }
-
-    return false;
-}
-
-void MainComponent::filesDropped(const juce::StringArray& files, int, int)
-{
-    if (!files.isEmpty())
-        loadSongFile(juce::File(files[0]));
-}
-
-bool MainComponent::keyPressed(const juce::KeyPress& key)
-{
-    if (key == juce::KeyPress::spaceKey)
-    {
-        playButton_.triggerClick();
-        return true;
-    }
-    if (key == juce::KeyPress::leftKey)
-    {
-        rewindButton_.triggerClick();
-        return true;
-    }
-    if (key == juce::KeyPress::rightKey)
-    {
-        forwardButton_.triggerClick();
-        return true;
-    }
-
-    return false;
-}
-
-void MainComponent::visibilityChanged()
-{
-    if (isShowing())
-        grabKeyboardFocus();
-}
-
-void MainComponent::startHighwayLivePlay()
-{
-    highwayLivePlay_ = true;
-    livePlayUntilMs_ = juce::Time::getMillisecondCounterHiRes() + 12000.0;
-    transport_.seek(11.0);
-    transport_.play();
-}
-
-void MainComponent::startHighwayScan()
-{
-    highwayScan_ = true;
-    scanPosSec_ = 0.0;
-    transport_.pause();
-    transport_.seek(0.0);
+    const juce::String title(juce::CharPointer_UTF8(document_.song()->title.c_str()));
+    onTitleChanged(loading_ ? "Opening..." : title + (document_.isModified() ? " *" : ""));
 }
 
 void MainComponent::timerCallback()
 {
-    if (highwayLivePlay_ && juce::Time::getMillisecondCounterHiRes() >= livePlayUntilMs_)
-    {
-        highwayLivePlay_ = false;
-        transport_.pause();
-        if (auto* app = juce::JUCEApplication::getInstance())
-            app->systemRequestedQuit();
-    }
+    header_.update();
+    transportBar_.update();
+}
 
-    if (highwayScan_)
-    {
-        scanPosSec_ += 0.50;
-        const auto duration = transport_.getDurationSec();
-        if (scanPosSec_ >= duration)
-        {
-            highwayScan_ = false;
-            juce::Logger::writeToLog("highway scan complete");
-            if (auto* app = juce::JUCEApplication::getInstance())
-                app->systemRequestedQuit();
-        }
-        else
-        {
-            transport_.seek(scanPosSec_);
-        }
-    }
+// ---------------------------------------------------------------- Transport helpers
 
-    updateTimeDisplay();
-    volumeKnob_.pushPeak(transport_.consumeOutputPeak());
-    playButton_.setButtonText(transport_.isPlaying() ? "Pause" : "Play");
-    playButton_.getProperties().set("emphasis", transport_.isPlaying());
-    playButton_.repaint();
+void MainComponent::seekByMeasures(int count)
+{
+    const auto& timeline = document_.timeline();
+    if (timeline.empty())
+        return;
+
+    const auto now = transport_.getPositionSec();
+    auto index = static_cast<int>(std::upper_bound(timeline.begin(), timeline.end(), now + 0.01,
+                                                   [](double t, const PlayedMeasure& m) { return t < m.startSec; })
+                                  - timeline.begin()) - 1;
+    // Going back first returns to the start of this bar, unless playback only just passed it.
+    if (count < 0 && index >= 0 && now - timeline[static_cast<std::size_t>(index)].startSec > 0.4)
+        ++count;
+    index = juce::jlimit(0, static_cast<int>(timeline.size()) - 1, index + count);
+    transport_.seek(timeline[static_cast<std::size_t>(index)].startSec);
+}
+
+void MainComponent::setLoopEdge(bool start)
+{
+    auto loop = transport_.getLoopRegion();
+    const auto now = transport_.getPositionSec();
+    if (start)
+        loop = { now, loop.endSec > now ? loop.endSec : transport_.getDurationSec(), true };
+    else
+        loop = { loop.startSec < now ? loop.startSec : 0.0, now, true };
+    transport_.setLoopRegion(loop.startSec, loop.endSec, true);
+    commands_.commandStatusChanged();
+}
+
+void MainComponent::stepTrack(int delta)
+{
+    const auto count = static_cast<int>(document_.song()->tracks.size());
+    if (count > 0)
+        document_.setActiveTrackIndex(static_cast<std::size_t>(
+            juce::negativeAwareModulo(static_cast<int>(document_.activeTrackIndex()) + delta, count)));
+}
+
+// ---------------------------------------------------------------- Layout
+
+void MainComponent::setViewMode(ViewMode mode)
+{
+    viewMode_ = mode;
+    showLibrary(false);
+    commands_.commandStatusChanged();
+}
+
+void MainComponent::showLibrary(bool show)
+{
+    libraryView_.setVisible(show);
+    highway_.setVisible(!show && viewMode_ == ViewMode::highway);
+    if (show)
+        libraryView_.focusSearch();
+    else if (isShowing())
+        grabKeyboardFocus();
+    commands_.commandStatusChanged();
+}
+
+void MainComponent::paint(juce::Graphics& g)
+{
+    g.fillAll(theme_.palette().background);
+}
+
+void MainComponent::resized()
+{
+    auto area = getLocalBounds();
+    header_.setBounds(area.removeFromTop(kHeaderHeight));
+    if (dock_.numPages() > 0)
+        dock_.setBounds(area.removeFromBottom(juce::jmin(dock_.preferredHeight(), area.getHeight() / 2)));
+    transportBar_.setBounds(area.removeFromBottom(kTransportHeight));
+    highway_.setBounds(area);
+    libraryView_.setBounds(area);
+}
+
+// ---------------------------------------------------------------- Commands and menus
+
+void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
+{
+    commands.addArray({ fileOpen, fileLibrary, editUndo, editRedo, view3D, viewToggleDock, viewFullScreen,
+                        transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
+                        transportLoop, transportLoopStart, transportLoopEnd, transportMetronome, transportCountIn,
+                        transportSlower, transportFaster, trackNext, trackPrevious, trackGhost, optionsAssociate });
+}
+
+void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCommandInfo& info)
+{
+    using Key = juce::KeyPress;
+    constexpr auto ctrl = juce::ModifierKeys::commandModifier;
+    constexpr auto shift = juce::ModifierKeys::shiftModifier;
+    const auto set = [&info](const char* name, const char* category, int key = 0, int modifiers = 0, bool ticked = false)
+    {
+        info.setInfo(name, name, category, 0);
+        if (key != 0)
+            info.addDefaultKeypress(key, juce::ModifierKeys(modifiers));
+        info.setTicked(ticked);
+    };
+
+    switch (command)
+    {
+        case fileOpen: set("Open...", "File", 'o', ctrl); break;
+        case fileLibrary: set("Song library", "File", 'l', ctrl, libraryView_.isVisible()); break;
+        case editUndo:
+            set("Undo", "Edit", 'z', ctrl);
+            info.setActive(document_.undoName().isNotEmpty());
+            break;
+        case editRedo:
+            set("Redo", "Edit", 'y', ctrl);
+            info.addDefaultKeypress('z', juce::ModifierKeys(ctrl | shift));
+            info.setActive(document_.redoName().isNotEmpty());
+            break;
+        case view3D: set("3D highway", "View", Key::F3Key, 0, viewMode_ == ViewMode::highway); break;
+        case viewToggleDock:
+            set("Bottom panel", "View", 'b', ctrl, dock_.isOpen());
+            info.setActive(dock_.numPages() > 0);
+            break;
+        case viewFullScreen: set("Full screen", "View", Key::F11Key); break;
+        case transportPlay: set("Play / pause", "Transport", Key::spaceKey); break;
+        case transportStop: set("Stop", "Transport", Key::escapeKey); break;
+        case transportToStart: set("To start", "Transport", Key::homeKey, ctrl); break;
+        case transportToEnd: set("To end", "Transport", Key::endKey, ctrl); break;
+        case transportBack: set("Back one bar", "Transport", ',', 0); break;
+        case transportForward: set("Forward one bar", "Transport", '.', 0); break;
+        case transportLoop: set("Loop", "Transport", 'l', shift, transport_.getLoopRegion().enabled); break;
+        case transportLoopStart: set("Set loop start", "Transport", '[', 0); break;
+        case transportLoopEnd: set("Set loop end", "Transport", ']', 0); break;
+        case transportMetronome: set("Metronome", "Transport", 'm', shift, transport_.isMetronomeEnabled()); break;
+        case transportCountIn: set("Count in", "Transport", 'c', shift, transport_.getCountInMeasures() > 0); break;
+        case transportSlower: set("Slower", "Transport", Key::downKey, ctrl); break;
+        case transportFaster: set("Faster", "Transport", Key::upKey, ctrl); break;
+        case trackNext: set("Next track", "Track", Key::pageDownKey, ctrl); break;
+        case trackPrevious: set("Previous track", "Track", Key::pageUpKey, ctrl); break;
+        case trackGhost:
+            set("Show the other guitar faintly", "Track", 'g', shift, highway_.isGhostNotesVisible());
+            info.setActive(document_.song()->ghostPartnerIndex(document_.activeTrackIndex()).has_value());
+            break;
+        case optionsAssociate: set("Open .psarc files with ToanJam", "Options"); break;
+        default: break;
+    }
+}
+
+bool MainComponent::perform(const InvocationInfo& info)
+{
+    switch (info.commandID)
+    {
+        case fileOpen: chooseFileToOpen(); break;
+        case fileLibrary: showLibrary(!libraryView_.isVisible()); break;
+        case editUndo: document_.undo(); break;
+        case editRedo: document_.redo(); break;
+        case view3D: setViewMode(ViewMode::highway); break;
+        case viewToggleDock: dock_.setOpen(!dock_.isOpen()); break;
+        case viewFullScreen:
+            if (auto* window = findParentComponentOfClass<juce::ResizableWindow>())
+                window->setFullScreen(!window->isFullScreen());
+            break;
+        case transportPlay: transport_.togglePlayPause(); break;
+        case transportStop: transport_.stop(); break;
+        case transportToStart: transport_.seek(0.0); break;
+        case transportToEnd: transport_.seek(transport_.getDurationSec()); break;
+        case transportBack: seekByMeasures(-1); break;
+        case transportForward: seekByMeasures(1); break;
+        case transportLoop:
+        {
+            auto loop = transport_.getLoopRegion();
+            if (loop.endSec <= loop.startSec)
+                loop.endSec = transport_.getDurationSec();
+            transport_.setLoopRegion(loop.startSec, loop.endSec, !loop.enabled);
+            break;
+        }
+        case transportLoopStart: setLoopEdge(true); break;
+        case transportLoopEnd: setLoopEdge(false); break;
+        case transportMetronome: transport_.setMetronomeEnabled(!transport_.isMetronomeEnabled()); break;
+        case transportCountIn: transport_.setCountInMeasures(transport_.getCountInMeasures() > 0 ? 0 : 1); break;
+        case transportSlower: transportBar_.nudgeRate(-1); break;
+        case transportFaster: transportBar_.nudgeRate(1); break;
+        case trackNext: stepTrack(1); break;
+        case trackPrevious: stepTrack(-1); break;
+        case trackGhost: highway_.setGhostNotesVisible(!highway_.isGhostNotesVisible()); break;
+        case optionsAssociate: associatePsarcFiles(); break;
+        default: return false;
+    }
+    commands_.commandStatusChanged();
+    return true;
+}
+
+juce::StringArray MainComponent::getMenuBarNames()
+{
+    return { "File", "Edit", "View", "Track", "Transport", "Options" };
+}
+
+juce::PopupMenu MainComponent::getMenuForIndex(int, const juce::String& name)
+{
+    juce::PopupMenu menu;
+    const auto add = [&](std::initializer_list<int> ids)
+    {
+        for (const auto id : ids)
+        {
+            if (id == 0)
+                menu.addSeparator();
+            else
+                menu.addCommandItem(&commands_, id);
+        }
+    };
+
+    if (name == "File")
+    {
+        add({ fileOpen });
+        juce::PopupMenu recent;
+        for (const auto& file : settings_.recentFiles())
+            recent.addItem(file.getFileNameWithoutExtension(), file.existsAsFile(), false, [this, file] { openFile(file); });
+        recent.addSeparator();
+        recent.addItem("Clear list", [this] { settings_.clearRecentFiles(); });
+        menu.addSubMenu("Open recent", recent, !settings_.recentFiles().isEmpty());
+        add({ fileLibrary, 0 });
+        menu.addItem("Quit", [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
+    }
+    else if (name == "Edit")
+    {
+        const auto item = [&](const char* verb, const juce::String& what, juce::CommandID id)
+        {
+            menu.addCommandItem(&commands_, id, what.isEmpty() ? juce::String(verb) : verb + (" " + what.toLowerCase()));
+        };
+        item("Undo", document_.undoName(), editUndo);
+        item("Redo", document_.redoName(), editRedo);
+    }
+    else if (name == "View")
+    {
+        add({ view3D, 0, viewToggleDock, viewFullScreen });
+    }
+    else if (name == "Track")
+    {
+        const auto song = document_.song();
+        for (std::size_t i = 0; i < song->tracks.size(); ++i)
+            menu.addItem(juce::CharPointer_UTF8(song->tracks[i].name.c_str()), true, i == document_.activeTrackIndex(),
+                         [this, i] { document_.setActiveTrackIndex(i); });
+        add({ 0, trackPrevious, trackNext, 0, trackGhost });
+    }
+    else if (name == "Transport")
+    {
+        add({ transportPlay, transportStop, 0, transportToStart, transportBack, transportForward, transportToEnd, 0,
+              transportLoop, transportLoopStart, transportLoopEnd, 0, transportSlower, transportFaster, 0,
+              transportMetronome, transportCountIn });
+    }
+    else if (name == "Options")
+    {
+        menu.addItem("Dark theme", true, theme_.isDark(), [this]
+        {
+            theme_.setDark(!theme_.isDark());
+            settings_.values().setValue("darkTheme", theme_.isDark());
+            sendLookAndFeelChange();
+            if (onThemeChanged)
+                onThemeChanged(theme_.isDark());
+        });
+        add({ optionsAssociate });
+    }
+    return menu;
 }
 
 } // namespace toanjam

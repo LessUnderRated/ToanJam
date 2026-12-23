@@ -2,136 +2,89 @@
 
 #include <JuceHeader.h>
 
+#include "app/AppSettings.h"
+#include "app/BottomDock.h"
+#include "app/Commands.h"
+#include "app/HeaderBar.h"
 #include "app/Theme.h"
-#include "app/VolumeKnobComponent.h"
-#include "audio/TransportEngine.h"
+#include "app/TransportBar.h"
 #include "highway/HighwayComponent.h"
-#include "ingest/CdlcLoader.h"
-#include "song/SongDocument.h"
+#include "library/LibraryComponent.h"
 
 namespace toanjam
 {
 
-enum class ViewMode
-{
-    edit,
-    view,
-    highway3d
-};
+enum class ViewMode { edit, read, highway };
 
+// The window content: owns the document, the audio engine and every view of them.
 class MainComponent final : public juce::Component,
                             public juce::MenuBarModel,
+                            public juce::ApplicationCommandTarget,
                             public juce::FileDragAndDropTarget,
-                            public juce::Timer,
+                            private juce::Timer,
                             private SongDocument::Listener
 {
 public:
-    explicit MainComponent(juce::File initialSong = {});
+    explicit MainComponent(AppSettings& settings);
     ~MainComponent() override;
+
+    void openFile(const juce::File& file);
+    // Runs the action now, or after the user has dealt with unsaved changes.
+    void whenSafeToClose(std::function<void()> action);
+
+    std::function<void(const juce::String&)> onTitleChanged;
+    std::function<void(bool)> onThemeChanged;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
     juce::StringArray getMenuBarNames() override;
-    juce::PopupMenu getMenuForIndex(int topLevelMenuIndex, const juce::String& menuName) override;
-    void menuItemSelected(int menuItemID, int topLevelMenuIndex) override;
+    juce::PopupMenu getMenuForIndex(int index, const juce::String& name) override;
+    void menuItemSelected(int, int) override {}
+
+    juce::ApplicationCommandTarget* getNextCommandTarget() override { return nullptr; }
+    void getAllCommands(juce::Array<juce::CommandID>& commands) override;
+    void getCommandInfo(juce::CommandID command, juce::ApplicationCommandInfo& info) override;
+    bool perform(const InvocationInfo& info) override;
+
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
-    void timerCallback() override;
-    bool keyPressed(const juce::KeyPress& key) override;
-    void visibilityChanged() override;
-
-    void loadSongFile(const juce::File& file);
-    void startHighwayScan();
-    void startHighwayLivePlay();
 
 private:
-    class StubPanel final : public juce::Component
-    {
-    public:
-        explicit StubPanel(const juce::String& title);
-        void paint(juce::Graphics& g) override;
-
-    private:
-        juce::String title_;
-    };
-
-    class TimeReadout final : public juce::Component
-    {
-    public:
-        void setElapsedSec(double seconds);
-        void paint(juce::Graphics& g) override;
-
-    private:
-        juce::String text_ { "0:00.0" };
-    };
-
     void songReplaced() override;
     void songEdited() override;
     void activeTrackChanged() override;
-    void refreshTrackBox();
-    void updateGhostButton();
+    void timerCallback() override;
+
     void setViewMode(ViewMode mode);
-    void setBottomPage(int pageId);
-    void rebuildExtraKnobs();
-    void updateTimeDisplay();
-    void showStubMessage(const juce::String& feature);
-    void initSessionSettings();
-    void loadSessionSettings();
-    void persistSessionSettings();
+    void showLibrary(bool show);
+    void updateTitle();
+    void chooseFileToOpen();
+    void finishOpening(std::function<void()> apply, const juce::String& error);
+    void showError(const juce::String& title, const juce::String& message);
+    void seekByMeasures(int count);
+    void setLoopEdge(bool start);
+    void stepTrack(int delta);
 
+    AppSettings& settings_;
     Theme theme_;
-    TransportEngine transport_;
     SongDocument document_;
+    TransportEngine transport_;
+    juce::ApplicationCommandManager commands_;
+    juce::TooltipWindow tooltips_ { this, 600 };
 
-    juce::Label titleLabel_ { {}, "ToanJam" };
-    juce::TextButton openButton_ { "Open" };
-    juce::ComboBox trackBox_;
-    juce::TextButton ghostButton_ { "Ghost" };
-    juce::Label timeSigLabel_ { {}, "4/4" };
-    juce::Label bpmLabel_ { {}, "122" };
-    TimeReadout timeReadout_;
-    juce::Slider levelSlider_;
-    juce::TextButton editModeButton_ { "Edit" };
-    juce::TextButton viewModeButton_ { "View" };
-    juce::TextButton highwayModeButton_ { "3D" };
-
+    HeaderBar header_;
+    TransportBar transportBar_;
+    BottomDock dock_;
     HighwayComponent highway_;
-    StubPanel editStub_ { "Editor" };
-    StubPanel viewStub_ { "Viewer" };
-    juce::Component centerStack_;
+    SongLibrary library_;
+    LibraryComponent libraryView_;
 
-    juce::Slider seekSlider_;
-    juce::TextButton startButton_ { "|<" };
-    juce::TextButton rewindButton_ { "<<" };
-    juce::TextButton playButton_ { "Play" };
-    juce::TextButton forwardButton_ { ">>" };
-    juce::TextButton endButton_ { ">|" };
-    juce::ToggleButton loopButton_ { "Loop" };
-    juce::ComboBox rateBox_;
-    juce::ToggleButton metronomeButton_ { "Metro" };
-    juce::ToggleButton countInButton_ { "Count" };
-    juce::TextButton recordButton_ { "Rec" };
-
-    VolumeKnobComponent volumeKnob_;
-    VolumeKnobComponent gridOpacityKnob_ { "GRID", false };
-    VolumeKnobComponent numberOpacityKnob_ { "NUM", false };
-    VolumeKnobComponent stringOpacityKnob_ { "STRING", false };
-    juce::Component bottomPanel_;
-    juce::ComboBox bottomPanelSelector_;
-    StubPanel mixerStub_ { "Mixer" };
-    std::vector<std::unique_ptr<VolumeKnobComponent>> extraKnobs_;
-    StubPanel scoreStub_ { "Score" };
-    StubPanel timelineStub_ { "Timeline" };
-    StubPanel pluginStub_ { "Plugins" };
-
-    ViewMode viewMode_ = ViewMode::highway3d;
-    bool scrubbing_ = false;
-    bool resumeAfterScrub_ = false;
-    bool highwayScan_ = false;
-    bool highwayLivePlay_ = false;
-    double scanPosSec_ = 0.0;
-    double livePlayUntilMs_ = 0.0;
-    juce::ApplicationProperties appProperties_;
+    ViewMode viewMode_ = ViewMode::highway;
+    juce::ThreadPool loader_ { juce::ThreadPoolOptions {}.withThreadName("Song loader").withNumberOfThreads(1) };
+    int openRequest_ = 0; // only the newest request may replace the song
+    bool loading_ = false;
+    std::unique_ptr<juce::FileChooser> chooser_;
 };
 
 } // namespace toanjam

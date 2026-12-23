@@ -5,10 +5,35 @@
 namespace toanjam
 {
 
+struct Palette
+{
+    juce::Colour background; // canvas behind everything
+    juce::Colour surface;    // toolbars and panels
+    juce::Colour raised;     // controls
+    juce::Colour hover;
+    juce::Colour line;
+    juce::Colour muted;
+    juce::Colour text;
+    juce::Colour accent;
+    juce::Colour onAccent;
+    juce::Colour record;
+
+    static Palette dark();
+    static Palette light();
+};
+
 class Theme final : public juce::LookAndFeel_V4
 {
 public:
-    Theme();
+    explicit Theme(bool dark = true);
+
+    void setDark(bool dark);
+    bool isDark() const { return dark_; }
+    const Palette& palette() const { return palette_; }
+
+    // The palette of the Theme a component is using, or the dark one outside the app.
+    static const Palette& of(const juce::Component& component);
+    static juce::Font uiFont(float size, bool bold = false);
 
     juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;
     juce::Font getComboBoxFont(juce::ComboBox&) override;
@@ -51,8 +76,16 @@ public:
                        bool isScrollbarVertical, int thumbStartPosition, int thumbSize, bool isMouseOver,
                        bool isMouseDown) override;
 
+    void drawTableHeaderBackground(juce::Graphics&, juce::TableHeaderComponent&) override;
+    void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
+    void drawGroupComponentOutline(juce::Graphics&, int width, int height, const juce::String& text,
+                                   const juce::Justification&, juce::GroupComponent&) override;
+
 private:
-    static juce::Font uiFont(float size, bool bold = false);
+    void applyColours();
+
+    bool dark_ = true;
+    Palette palette_;
 };
 
 } // namespace toanjam

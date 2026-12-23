@@ -81,6 +81,12 @@ if(WIN32)
     target_link_libraries(ToanJamCore PUBLIC bcrypt dwmapi)
 endif()
 
+# JUCE's own module sources refuse to compile with its headers already included.
+file(GLOB TOANJAM_JUCE_MODULE_SOURCES
+    "${TOANJAM_JUCE_DIR}/modules/*/*.cpp" "${TOANJAM_JUCE_DIR}/modules/*/*.c")
+set_source_files_properties(${TOANJAM_JUCE_MODULE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+target_precompile_headers(ToanJamCore PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/JuceHeader.h>")
+
 juce_add_gui_app(ToanJam
     PRODUCT_NAME "ToanJam"
     COMPANY_NAME "ToanJam"

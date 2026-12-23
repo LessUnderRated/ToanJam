@@ -21,6 +21,7 @@ public:
     void setSong(std::shared_ptr<const Song> song);
     void setActiveTrackIndex(std::size_t index);
     void setGhostNotesVisible(bool visible);
+    bool isGhostNotesVisible() const { return ghostNotesVisible_.load(); }
     void setGridOpacity(float opacity);
     void setStringOpacity(float opacity);
     void setNumberOpacity(float opacity);
