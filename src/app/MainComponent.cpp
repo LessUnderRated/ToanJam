@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 
 #include "formats/ScoreFormats.h"
+#include "highway/HighwaySettingsPanel.h"
 #include "ingest/CdlcLoader.h"
 #include "modules/FretboardPanel.h"
 #include "modules/MatrixPanel.h"
@@ -97,6 +98,9 @@ MainComponent::MainComponent(AppSettings& settings)
 
     files_.onBusyChanged = [this] { updateTitle(); };
     files_.onOpened = [this] { showLibrary(false); };
+
+    highway_.setSettings(HighwaySettings::fromValueTree(
+        juce::ValueTree::fromXml(settings_.values().getValue("highway"))));
 
     if (const auto device = settings_.values().getXmlValue("audioDevice"))
         transport_.openAudioDevice(device.get());
@@ -289,6 +293,20 @@ void MainComponent::showLibrary(bool show)
     else if (isShowing())
         grabKeyboardFocus();
     commands_.commandStatusChanged();
+}
+
+void MainComponent::showHighwayOptions()
+{
+    auto panel = std::make_unique<HighwaySettingsPanel>(highway_.getSettings());
+    panel->setLookAndFeel(&theme_);
+    panel->onChange = [this](const HighwaySettings& changed)
+    {
+        highway_.setSettings(changed);
+        settings_.values().setValue("highway", changed.toValueTree().toXmlString());
+        commands_.commandStatusChanged();
+    };
+    // On the desktop: the highway is a native view and would cover anything inside the window.
+    juce::CallOutBox::launchAsynchronously(std::move(panel), header_.optionsButtonOnScreen(), nullptr);
 }
 
 void MainComponent::paint(juce::Graphics& g)

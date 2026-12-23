@@ -73,6 +73,7 @@ private:
 
     void setViewMode(ViewMode mode);
     void showLibrary(bool show);
+    void showHighwayOptions();
     void seekByMeasures(int count);
     void setLoopEdge(bool start);
     void stepTrack(int delta);

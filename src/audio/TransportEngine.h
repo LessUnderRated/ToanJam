@@ -79,6 +79,7 @@ public:
     bool isPlaying() const;         // any thread
     double getDurationSec() const;  // any thread
     bool hasBackingAudio() const;
+    bool isBackingReady() const; // all of it is decoded; until then the later parts are silent
 
     void setDurationSec(double durationSec);
     void setPlaybackRate(double rate); // 0.25-2

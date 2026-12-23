@@ -40,6 +40,7 @@ struct Sound
     int chordId = -1;
     int finger = -1;
     SlideType slide = SlideType::none;
+    int slideOutFret = -1;
     int slideTo = -1;
     int slideUnpitchTo = -1;
     int otherFret = -1;     // trills
@@ -240,6 +241,7 @@ private:
                 sound.techniques |= Technique::chord;
             sound.finger = note.leftHandFinger >= 0 ? note.leftHandFinger : chords_.fingerOn(chordId, note.stringIndex);
             sound.slide = note.slide;
+            sound.slideOutFret = note.slideOutFret;
             if (note.trillFret >= 0 && note.trillFret != note.fret)
             {
                 sound.otherFret = note.trillFret;
@@ -272,7 +274,10 @@ private:
         sound.techniques |= note.techniques & (Technique::vibrato | Technique::letRing);
         sound.techniques |= note.techniques & static_cast<std::uint32_t>(Technique::linkNext);
         if (note.slide != SlideType::none)
+        {
             sound.slide = note.slide;
+            sound.slideOutFret = note.slideOutFret;
+        }
         addPitchCurve(sound, note, startSec, endSec);
         return true;
     }
@@ -417,7 +422,9 @@ private:
         }
         else if (sound.slide == SlideType::outDown || sound.slide == SlideType::outUp)
         {
-            slideOut = sound.slide == SlideType::outUp ? kSlideOutFrets : -kSlideOutFrets;
+            slideOut = sound.slideOutFret >= 0               ? sound.slideOutFret - sound.fret
+                     : sound.slide == SlideType::outUp ? kSlideOutFrets
+                                                       : -kSlideOutFrets;
         }
 
         if (const auto target = std::max(1, sound.fret + slideOut); slideOut != 0 && sound.fret > 0 && target != sound.fret)

@@ -17,6 +17,7 @@ public:
 
     void refreshSong();   // title and track list
     void update();        // meter and readout; call from the UI timer
+    juce::Rectangle<int> optionsButtonOnScreen() const { return optionsButton_.getScreenBounds(); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -27,6 +28,7 @@ private:
     SongDocument& document_;
     std::vector<std::unique_ptr<IconButton>> fileButtons_;
     std::vector<std::unique_ptr<IconButton>> modeButtons_;
+    IconButton optionsButton_ { Icon::settings, "3D options" };
     juce::Label title_;
     juce::Label artist_;
     juce::ComboBox trackBox_;

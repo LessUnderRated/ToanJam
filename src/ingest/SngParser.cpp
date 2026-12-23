@@ -233,8 +233,14 @@ RsSng parseSng(std::span<const std::uint8_t> unpacked)
     }
     skipArray(reader, 260); // actions
     skipArray(reader, 260); // events
-    skipArray(reader, 8);   // tones
-    skipArray(reader, 8);   // DNA
+    sng.toneChanges = readArray(reader, 8, [](ByteReader& r)
+    {
+        RsToneChange change;
+        change.timeSec = r.readF32LE();
+        change.slot = r.readI32LE();
+        return change;
+    });
+    skipArray(reader, 8); // DNA
     sng.sections = readArray(reader, 88, readSection);
     sng.levels = readArray(reader, 36, readLevel);
 
