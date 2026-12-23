@@ -1,6 +1,8 @@
 #include <JuceHeader.h>
 
 #include "app/MainComponent.h"
+#include "app/Preferences.h"
+#include "library/SongPicker.h"
 
 namespace toanjam
 {
@@ -49,6 +51,59 @@ public:
             snapshot(window, "library");
         }
         folder.deleteRecursively();
+
+        beginTest("dropped files: songs and audio are welcome, anything else is not");
+        {
+            AppSettings settings(folder.getSiblingFile("toanjam-drop-test.settings"));
+            MainComponent window(settings);
+            expect(window.isInterestedInFileDrag({ "C:/x/Song_p.PSARC" }));
+            expect(window.isInterestedInFileDrag({ "C:/x/notes.txt", "C:/x/take.mp3" }));
+            expect(!window.isInterestedInFileDrag({ "C:/x/notes.txt" }));
+        }
+        folder.getSiblingFile("toanjam-drop-test.settings").deleteFile();
+
+        beginTest("picking a song from a pack searches title and artist together");
+        SongPicker picker({ { "First Song", "Band One" }, { "Second Song", "Band One" }, { "First Light", "Other" } }, [](std::size_t) {});
+        expectEquals(picker.getNumRows(), 3);
+        picker.search("one first");
+        expectEquals(picker.getNumRows(), 1);
+        picker.search("nothing like it");
+        expectEquals(picker.getNumRows(), 0);
+        picker.search({});
+        snapshot(picker, "song-picker");
+
+        beginTest("preference pages report changes and only one shows at a time");
+        Theme theme;
+        Preferences preferences;
+        preferences.setLookAndFeel(&theme);
+        auto switched = false;
+        auto chosen = -1;
+        auto first = std::make_unique<SettingsPage>();
+        first->addHeading("Appearance");
+        first->addChoice("Theme", { "Dark", "Light" }, 0, [&](int index) { chosen = index; });
+        first->addHeading("Computer");
+        first->addSwitch("Keep the screen on while playing", false, [&](bool on) { switched = on; });
+        first->addButton("Open .psarc files with ToanJam", "Set as default", [] {});
+        first->addText("One line\nand another");
+        auto& page = *first;
+        preferences.addPage("General", std::move(first));
+        auto second = std::make_unique<SettingsPage>();
+        auto& other = *second;
+        preferences.addPage("About", std::move(second));
+        expect(page.isVisible() && !other.isVisible());
+        for (auto* child : page.getChildren())
+        {
+            if (auto* toggle = dynamic_cast<juce::ToggleButton*>(child))
+                toggle->setToggleState(true, juce::sendNotificationSync);
+            if (auto* box = dynamic_cast<juce::ComboBox*>(child))
+                box->setSelectedItemIndex(1, juce::sendNotificationSync);
+        }
+        expect(switched);
+        expectEquals(chosen, 1);
+        snapshot(preferences, "preferences");
+        preferences.showPage(1);
+        expect(!page.isVisible() && other.isVisible());
+        preferences.setLookAndFeel(nullptr);
     }
 
 private:
