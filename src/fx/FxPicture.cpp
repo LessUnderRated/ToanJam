@@ -306,7 +306,8 @@ void FxPicture::paintResponse(juce::Graphics& g, Area area, const Palette& palet
         g.setColour(palette.line);
         g.fillRect(x - 0.5f, area.getY(), 1.0f, area.getHeight());
         if (!labels.isEmpty())
-            drawCaption(g, name, Area(50.0f, 14.0f).withCentre({ juce::jmin(x, labels.getRight() - 16.0f), labels.getCentreY() }), juce::Justification::centred, palette.muted);
+            drawCaption(g, name, Area(50.0f, 14.0f).withCentre({ juce::jmin(x, labels.getRight() - 16.0f), labels.getCentreY() }),
+                        juce::Justification::centred, palette.muted);
     }
     drawCurve(g, area, palette.accent, [&](float t) { return yAt(responseDb(hzAt(t))); });
 }
@@ -358,7 +359,8 @@ void FxPicture::paintDelay(juce::Graphics& g, Area area, const Palette& palette)
         level *= settings_[FxParam::delayFeedback] * 0.01f;
     }
     if (!labels.isEmpty())
-        drawCaption(g, juce::String(juce::roundToInt(seconds * 1000.0f)) + " ms at " + juce::String(juce::roundToInt(bpm_)) + " bpm", labels, juce::Justification::centredRight, palette.muted);
+        drawCaption(g, juce::String(juce::roundToInt(seconds * 1000.0f)) + " ms at " + juce::String(juce::roundToInt(bpm_)) + " bpm", labels,
+                    juce::Justification::centredRight, palette.muted);
 }
 
 void FxPicture::paintReverb(juce::Graphics& g, Area area, const Palette& palette)
@@ -402,7 +404,8 @@ void FxPicture::paintOutput(juce::Graphics& g, Area area, const Palette& palette
         g.fillRoundedRectangle(bar.withRight(juce::jmax(bar.getX() + 3.0f, xAt(db))), 2.0f);
     }
     for (const auto db : { -48, -36, -24, -12, 0 })
-        drawCaption(g, juce::String(db) + (db == 0 ? " dB" : ""), Area(40.0f, 16.0f).withCentre({ juce::jmin(xAt(static_cast<float>(db)), labels.getRight() - 13.0f), labels.getCentreY() }),
+        drawCaption(g, juce::String(db) + (db == 0 ? " dB" : ""),
+                    Area(40.0f, 16.0f).withCentre({ juce::jmin(xAt(static_cast<float>(db)), labels.getRight() - 13.0f), labels.getCentreY() }),
                     juce::Justification::centred, palette.muted);
 }
 

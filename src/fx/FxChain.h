@@ -35,7 +35,7 @@ public:
     void setSettings(const FxSettings& settings, Change change);
     const FxSettings& settings() const { return settings_; }
     void setImpulseFolder(const juce::File& folder); // where FxSettings::cabinetFile is looked for
-    bool isImpulseMissing() const { return impulseMissing_; } // asked for but unreadable; a built-in cabinet stands in
+    bool isImpulseMissing() const { return impulseMissing_.load(); } // asked for but unreadable; a built-in cabinet stands in
 
     // ---- Any thread
     void setTempo(double bpm) { bpm_.store(bpm); } // as heard, so with the playback rate worked in
@@ -102,7 +102,7 @@ private:
     std::map<juce::String, fx::ImpulseSamples> files_; // impulse files read so far
     std::shared_ptr<const fx::Impulse> impulse_;
     juce::String impulseKey_;
-    bool impulseMissing_ = false;
+    std::atomic<bool> impulseMissing_ { false };
     std::vector<Dropped> dropped_;
     std::uint32_t recalls_ = 0;
     std::uint32_t serial_ = 0;

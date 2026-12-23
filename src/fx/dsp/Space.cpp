@@ -144,7 +144,10 @@ void Reverb::control(const FxValues& values, bool jump)
         scale_ = std::sqrt(8.0 / power);
     }
     if (tone_.step(values[FxParam::reverbTone], jump) || jump)
-        damping_ = static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * std::min(0.45, 1400.0 * std::pow(2.0, tone_.value() * 0.36) / clock_.sampleRate)));
+    {
+        const auto hz = 1400.0 * std::pow(2.0, tone_.value() * 0.36);
+        damping_ = static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * std::min(0.45, hz / clock_.sampleRate)));
+    }
     preTap_.aim(1 + juce::roundToInt(values[FxParam::reverbPreDelay] * 0.001 * clock_.sampleRate), jump);
     dry_.step(dryGain(values[FxParam::reverbMix]), jump);
     wet_.step(wetGain(values[FxParam::reverbMix]) * scale_, jump);

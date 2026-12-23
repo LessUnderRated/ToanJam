@@ -58,7 +58,8 @@ struct PresetCue
 std::vector<PresetCue> cuesFor(const PresetMap& map, const Song& song, const std::vector<PlayedMeasure>& timeline);
 
 // Loads presets into a session as the playhead comes to them. It acts only when the playhead
-// enters the reach of another cue, so a preset picked or edited by hand stays until then.
+// enters the reach of another cue, so a preset picked or edited by hand stays until then. The
+// session has to outlive it.
 class PresetSwitcher
 {
 public:
