@@ -1,81 +1,88 @@
 #include "score/Score.h"
 
+#include "score/ScoreClock.h"
+#include "score/TempoFit.h"
+#include "score/TrackCompiler.h"
+
 #include <algorithm>
 
 namespace toanjam
 {
 
+namespace
+{
+
+constexpr double kTempoToleranceSec = 0.002;
+
+void addTiming(Song& song, const Score& score, const ScoreClock& clock)
+{
+    std::vector<double> quarters, times;
+    auto quarter = 0.0;
+    const auto& timeline = clock.timeline();
+    for (std::size_t played = 0; played < timeline.size(); ++played)
+    {
+        const auto& header = score.measures[static_cast<std::size_t>(timeline[played].measureIndex)];
+        const auto startSec = timeline[played].startSec;
+        if (song.timeSignatures.empty() || song.timeSignatures.back().numerator != header.numerator
+            || song.timeSignatures.back().denominator != header.denominator)
+            song.timeSignatures.push_back({ startSec, header.numerator, header.denominator });
+
+        // Every pass through a repeat counts as a new measure here, so measures never share an index.
+        const auto beats = std::max(1, header.numerator);
+        for (int beat = 0; beat < beats; ++beat)
+        {
+            const auto tick = static_cast<double>(header.ticks()) * beat / beats;
+            song.beats.push_back({ clock.timeAt(played, tick), static_cast<int>(played), beat });
+            quarters.push_back(quarter + tick / kTicksPerQuarter);
+            times.push_back(song.beats.back().timeSec);
+        }
+        quarter += static_cast<double>(header.ticks()) / kTicksPerQuarter;
+    }
+    if (!timeline.empty())
+    {
+        quarters.push_back(quarter);
+        times.push_back(timeline.back().endSec);
+    }
+
+    // With no recording to follow the marks are exact, so there is nothing to smooth.
+    const auto tolerance = score.syncPoints.empty() ? 1.0e-7 : kTempoToleranceSec;
+    for (const auto& step : fitTempo(quarters, times, tolerance))
+        song.tempoMap.push_back({ times[step.index], step.bpm });
+}
+
+void addSections(Song& song, const Score& score, const std::vector<PlayedMeasure>& timeline)
+{
+    for (const auto& played : timeline)
+    {
+        const auto& label = score.measures[static_cast<std::size_t>(played.measureIndex)].label;
+        if (!label.empty())
+        {
+            if (!song.sections.empty())
+                song.sections.back().endSec = played.startSec;
+            song.sections.push_back({ played.startSec, played.endSec, label });
+        }
+    }
+    if (!song.sections.empty())
+        song.sections.back().endSec = timeline.back().endSec;
+}
+
+} // namespace
+
 CompiledScore compileScore(const Score& score)
 {
+    const ScoreClock clock(score);
+
     CompiledScore result;
+    result.timeline = clock.timeline();
     auto& song = result.song;
     song.title = score.title;
     song.artist = score.artist;
     song.album = score.album;
     song.backingAudioPath = score.backingAudioPath;
-
-    auto time = 0.0;
-    for (std::size_t m = 0; m < score.measures.size(); ++m)
-    {
-        const auto& header = score.measures[m];
-        const auto bpm = std::max(1.0, score.tempoAt(static_cast<int>(m)));
-        const auto length = 60.0 / bpm * header.ticks() / kTicksPerQuarter;
-        result.timeline.push_back({ static_cast<int>(m), time, time + length });
-        song.tempoMap.push_back({ time, bpm });
-        song.timeSignatures.push_back({ time, header.numerator, header.denominator });
-        for (int beat = 0; beat < header.numerator; ++beat)
-            song.beats.push_back({ time + length * beat / header.numerator, static_cast<int>(m), beat });
-        time += length;
-    }
-
-    for (const auto& source : score.tracks)
-    {
-        Track track;
-        track.name = source.name;
-        track.role = source.role;
-        track.tuningMidi = source.tuningMidi;
-        track.capo = source.capo;
-        track.midiProgram = source.midiProgram;
-        track.percussion = source.percussion;
-        track.colourArgb = source.colourArgb;
-        track.volume = source.volume;
-        track.pan = source.pan;
-        track.muted = source.muted;
-
-        for (const auto& played : result.timeline)
-        {
-            if (static_cast<std::size_t>(played.measureIndex) >= source.measures.size())
-                continue;
-            const auto& header = score.measures[static_cast<std::size_t>(played.measureIndex)];
-            const auto secPerTick = (played.endSec - played.startSec) / std::max(1, header.ticks());
-            for (const auto& voice : source.measures[static_cast<std::size_t>(played.measureIndex)].voices)
-            {
-                auto tick = 0;
-                for (const auto& beat : voice.beats)
-                {
-                    for (const auto& scoreNote : beat.notes)
-                    {
-                        Note note;
-                        note.timeSec = played.startSec + tick * secPerTick;
-                        note.durationSec = beat.duration.ticks() * secPerTick;
-                        note.stringIndex = scoreNote.stringIndex;
-                        note.fret = scoreNote.fret;
-                        note.velocity = beat.velocity;
-                        note.techniques = scoreNote.techniques;
-                        track.notes.push_back(std::move(note));
-                    }
-                    tick += beat.duration.ticks();
-                }
-            }
-        }
-
-        std::sort(track.notes.begin(), track.notes.end(), [](const Note& a, const Note& b)
-        {
-            return a.timeSec != b.timeSec ? a.timeSec < b.timeSec : a.stringIndex < b.stringIndex;
-        });
-        song.tracks.push_back(std::move(track));
-    }
-
+    addTiming(song, score, clock);
+    addSections(song, score, result.timeline);
+    for (const auto& track : score.tracks)
+        song.tracks.push_back(compileTrack(track, score.measures, clock));
     return result;
 }
 
