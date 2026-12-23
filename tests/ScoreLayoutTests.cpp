@@ -351,6 +351,8 @@ private:
             {
                 if (item.role == Role::ledger && item.bounds.getWidth() > 6.0f)
                     expect(false, "stray ledger line, " + describe(item));
+                if (std::holds_alternative<juce::Path>(item.shape))
+                    continue; // the bounds of a curve reach out to its control points
                 if (item.bounds.getX() < -1.0f || item.bounds.getRight() > system.width + 1.5f || item.bounds.getY() < -0.1f
                     || item.bounds.getBottom() > system.height + 0.1f)
                     expect(false, "ink outside the system, " + describe(item));
@@ -506,7 +508,8 @@ private:
     {
         beginTest("pages hold every system inside the margins and export as a PDF");
         auto random = getRandom();
-        const auto score = randomScore(random, 60, { 40, 45, 50, 55, 59, 64 });
+        auto score = randomScore(random, 60, { 40, 45, 50, 55, 59, 64 });
+        beatsOf(score, 0).assign(64, beat({ 64 }, { note(5, 12), note(0, 13) })); // wider than a page
         const ScorePages printed(score, 0, {});
         expect(printed.count() > 1);
         const auto page = printed.image(0, 72.0f);

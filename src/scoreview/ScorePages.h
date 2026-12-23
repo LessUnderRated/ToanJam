@@ -43,6 +43,7 @@ private:
     void eachSystem(int page, Draw draw) const;
 
     PageSize size_;
+    float space_ = 0.0f; // staff space of the music, in points
     ScoreLayout layout_;
     SystemLayout heading_;
     std::vector<SystemLayout> footers_;

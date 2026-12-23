@@ -298,19 +298,20 @@ private:
             else if (gap < 0 || (gap == 0 && !sameHead))
                 lower.dx = upper.headWidth + 0.2f;
         }
-        if (tab_)
-            for (std::size_t a = 0; a < upper.frets.size(); ++a)
-                for (std::size_t b = 0; b < lower.frets.size(); ++b)
+        if (!tab_)
+            return;
+        // Voices that hold the same notes share their numbers; once one has to move, all do.
+        auto room = 0.0f;
+        auto moves = lower.dx > 0.0f;
+        for (std::size_t a = 0; a < upper.frets.size(); ++a)
+            for (std::size_t b = 0; b < lower.frets.size(); ++b)
+                if (upper.beat->notes[a].stringIndex == lower.beat->notes[b].stringIndex)
                 {
-                    const auto& first = upper.beat->notes[a];
-                    const auto& second = lower.beat->notes[b];
-                    // Both voices holding the same note share one number.
-                    if (first.stringIndex != second.stringIndex
-                        || (lower.dx == 0.0f && upper.frets[a].trill.isEmpty() && upper.frets[a].text == lower.frets[b].text))
-                        continue;
-                    const auto left = (lower.headWidth - lower.frets[b].width) * 0.5f;
-                    lower.dx = juce::jmax(lower.dx, fretRight(upper, a) - left + 0.25f);
+                    moves = moves || upper.frets[a].trill.isNotEmpty() || upper.frets[a].text != lower.frets[b].text;
+                    room = juce::jmax(room, fretRight(upper, a) - (lower.headWidth - lower.frets[b].width) * 0.5f + 0.25f);
                 }
+        if (moves)
+            lower.dx = juce::jmax(lower.dx, room);
     }
 
     char32_t requiredAccidental(const SpelledPitch& pitch)

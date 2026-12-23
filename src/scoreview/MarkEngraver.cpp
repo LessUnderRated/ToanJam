@@ -386,8 +386,10 @@ private:
             for (const auto& note : beat.beat->notes)
                 if (!note.tremoloBar.empty())
                 {
-                    const auto left = centre(measure, beat);
-                    const auto right = juce::jmax(left + 2.0f, plan_.endX(measure, beat) - 0.4f);
+                    // At the end of a line the amount written at its last point needs room too.
+                    const auto middle = centre(measure, beat);
+                    const auto right = juce::jmin(span_.right - 1.0f, juce::jmax(middle + 2.0f, plan_.endX(measure, beat) - 0.4f));
+                    const auto left = juce::jmin(middle, right - 2.0f);
                     const auto ink = plan_.inkFor(measure, beat.voice, Ink::annotation);
                     entries.push_back({ measure.index, left, right - left, [this, &note, left, right, ink](float y)
                                         { drawTremoloBar(note.tremoloBar, left, right, y, ink, &host_); } });
