@@ -97,6 +97,9 @@ private:
                 return 0.0f;
             engine.loadBackingFile(*song.backingAudioPath);
             expectThat(engine.hasBackingAudio(), "cannot play its recording");
+            for (int i = 0; i < 2000 && !engine.isBackingReady(); ++i)
+                juce::Thread::sleep(10);
+            expectThat(engine.isBackingReady(), "takes over 20 seconds to decode");
         }
 
         auto peak = 0.0f;

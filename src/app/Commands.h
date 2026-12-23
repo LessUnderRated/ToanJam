@@ -10,7 +10,7 @@ enum CommandId : juce::CommandID
 {
     fileNew = 0x1000, fileOpen, fileSave, fileSaveAs, fileExport, fileMixDown, filePrint, fileLibrary,
     editUndo, editRedo,
-    view3D, viewReader, viewEditor, viewToggleDock, viewFullScreen,
+    view3D, viewReader, viewEditor, viewHighwayOptions, viewToggleDock, viewFullScreen,
     transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
     transportLoop, transportLoopStart, transportLoopEnd, transportTrainer, transportMetronome, transportCountIn,
     transportSlower, transportFaster, transportRecord,

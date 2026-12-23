@@ -102,6 +102,8 @@ HeaderBar::HeaderBar(SongDocument& document, TransportEngine& transport, juce::A
     add(modeButtons_, Icon::highway, "3D", view3D);
     for (auto& button : modeButtons_)
         button->setFilledWhenOn(true);
+    optionsButton_.setCommandToTrigger(&commands, viewHighwayOptions, true);
+    addAndMakeVisible(optionsButton_);
 
     title_.setFont(Theme::uiFont(15.0f, true));
     artist_.setFont(Theme::uiFont(12.5f));
@@ -167,6 +169,8 @@ void HeaderBar::resized()
         button->setBounds(area.removeFromLeft(34));
     for (auto it = modeButtons_.rbegin(); it != modeButtons_.rend(); ++it)
         (*it)->setBounds(area.removeFromRight(40));
+    area.removeFromRight(6);
+    optionsButton_.setBounds(area.removeFromRight(34));
 
     // The readout stays centred until the window is too narrow for it.
     const auto width = 190;
