@@ -1,8 +1,10 @@
 #include "app/MainComponent.h"
 
 #include "app/FileAssociation.h"
+#include "app/Preferences.h"
 #include "app/ToolWindow.h"
 #include "ingest/CdlcLoader.h"
+#include "library/SongPicker.h"
 #include "modules/FretboardPanel.h"
 #include "modules/MatrixPanel.h"
 #include "modules/MixerPanel.h"
@@ -25,6 +27,11 @@ constexpr int kTransportHeight = 48;
 bool isSongFile(const juce::File& file)
 {
     return file.hasFileExtension("psarc");
+}
+
+bool isAudioFile(const juce::File& file)
+{
+    return file.hasFileExtension("wav;mp3;ogg;flac;aif;aiff;wma;m4a");
 }
 
 void readLibraryMeta(const juce::File& file, LibraryEntry& entry)
@@ -135,21 +142,70 @@ void MainComponent::openFile(const juce::File& file)
         updateTitle();
         loader_.addJob([safe = juce::Component::SafePointer(this), file, request]
         {
-            auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file));
-            juce::MessageManager::callAsync([safe, file, request, result]
+            auto list = std::make_shared<ingest::CdlcSongList>(ingest::listCdlcSongs(file));
+            juce::MessageManager::callAsync([safe, file, request, list]
             {
                 if (safe == nullptr || safe->openRequest_ != request)
                     return;
-                safe->finishOpening([safe, file, result]
-                {
-                    safe->document_.openSong(std::move(result->song), file);
-                    safe->settings_.addRecentFile(file);
-                    if (!result->audioError.empty())
-                        safe->showError("No audio", result->audioError);
-                }, result->error);
+                if (list->songs.size() < 2)
+                    return safe->loadArchive(file, {});
+
+                std::vector<SongPicker::Choice> choices;
+                for (const auto& song : list->songs)
+                    choices.push_back({ juce::String::fromUTF8(song.title.c_str()), juce::String::fromUTF8(song.artist.c_str()) });
+                safe->loading_ = false;
+                safe->updateTitle();
+                SongPicker::show(file.getFileNameWithoutExtension(), std::move(choices), *safe,
+                                 [safe, file, list](std::size_t index)
+                                 {
+                                     if (safe != nullptr)
+                                         safe->loadArchive(file, list->songs[index].key);
+                                 });
             });
         });
     });
+}
+
+void MainComponent::loadArchive(const juce::File& file, const std::string& songKey)
+{
+    const auto request = ++openRequest_;
+    loading_ = true;
+    updateTitle();
+    loader_.addJob([safe = juce::Component::SafePointer(this), file, songKey, request]
+    {
+        auto result = std::make_shared<ingest::CdlcLoadResult>(ingest::loadImportedSong(file, songKey));
+        juce::MessageManager::callAsync([safe, file, request, result]
+        {
+            if (safe == nullptr || safe->openRequest_ != request)
+                return;
+            safe->finishOpening([safe, file, result]
+            {
+                safe->document_.openSong(std::move(result->song), file);
+                safe->settings_.addRecentFile(file);
+                if (!result->audioError.empty())
+                    safe->showError("No audio", result->audioError);
+            }, result->error);
+        });
+    });
+}
+
+void MainComponent::setBackingTrack(const juce::File& file)
+{
+    document_.edit("Set backing track", [&](Score& score)
+    {
+        score.backingAudioPath = file.getFullPathName().toStdString();
+    });
+}
+
+void MainComponent::loadBackingTrack()
+{
+    const auto path = document_.song()->backingAudioPath.value_or(std::string());
+    if (path == backingPath_)
+        return;
+    backingPath_ = path;
+    transport_.loadBackingFile(path);
+    if (!path.empty() && !transport_.hasBackingAudio())
+        showError("Could not play the backing track", juce::File(juce::String::fromUTF8(path.c_str())).getFileName());
 }
 
 void MainComponent::finishOpening(std::function<void()> apply, const juce::String& error)
@@ -204,7 +260,10 @@ void MainComponent::showError(const juce::String& title, const juce::String& mes
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
-    return std::any_of(files.begin(), files.end(), [](const auto& path) { return isSongFile(juce::File(path)); });
+    return std::any_of(files.begin(), files.end(), [](const auto& path)
+    {
+        return isSongFile(juce::File(path)) || isAudioFile(juce::File(path));
+    });
 }
 
 void MainComponent::filesDropped(const juce::StringArray& files, int, int)
@@ -212,6 +271,9 @@ void MainComponent::filesDropped(const juce::StringArray& files, int, int)
     for (const auto& path : files)
         if (isSongFile(juce::File(path)))
             return openFile(juce::File(path));
+    for (const auto& path : files)
+        if (isAudioFile(juce::File(path)))
+            return setBackingTrack(juce::File(path));
 }
 
 // ---------------------------------------------------------------- Document
@@ -222,7 +284,7 @@ void MainComponent::songReplaced()
     transport_.stop();
     transport_.clearLoop();
     transport_.setSong(song);
-    transport_.loadBackingFile(song->backingAudioPath.value_or(std::string()));
+    loadBackingTrack();
     highway_.setSong(song);
     highway_.setActiveTrackIndex(document_.activeTrackIndex());
     header_.refreshSong();
@@ -234,6 +296,7 @@ void MainComponent::songReplaced()
 void MainComponent::songEdited()
 {
     transport_.setSong(document_.song());
+    loadBackingTrack();
     highway_.setSong(document_.song());
     header_.refreshSong();
     commands_.commandStatusChanged();
@@ -258,6 +321,10 @@ void MainComponent::timerCallback()
 {
     header_.update();
     transportBar_.update();
+
+    const auto keepScreenOn = transport_.isPlaying() && settings_.values().getBoolValue("keepScreenOn", true);
+    if (juce::Desktop::isScreenSaverEnabled() == keepScreenOn)
+        juce::Desktop::setScreenSaverEnabled(!keepScreenOn);
 }
 
 // ---------------------------------------------------------------- Transport helpers
@@ -341,15 +408,76 @@ std::unique_ptr<juce::Component> MainComponent::makeTool(juce::CommandID command
         return scales;
     }
 
+    if (command == optionsPreferences)
+        return makePreferences();
+
     auto chords = std::make_unique<ChordBrowser>(document_);
     chords->onInsert = [this](const ScoreChord& chord) { insertChord(chord); };
     chords->setSize(900, 600);
     return chords;
 }
 
+std::unique_ptr<juce::Component> MainComponent::makePreferences()
+{
+    auto general = std::make_unique<SettingsPage>();
+    general->addHeading("Appearance");
+    general->addChoice("Theme", { "Dark", "Light" }, theme_.isDark() ? 0 : 1, [this](int index) { setDarkTheme(index == 0); });
+    general->addHeading("Instrument");
+    general->addSwitch("Left-handed fretboard and piano tools", panelSettings_->values().leftHanded, [this](bool on)
+    {
+        auto values = panelSettings_->values();
+        values.leftHanded = on;
+        panelSettings_->set(values);
+    });
+    general->addChoice("Middle C is called", { "C3", "C4", "C5" }, panelSettings_->values().middleCOctave - 3, [this](int index)
+    {
+        auto values = panelSettings_->values();
+        values.middleCOctave = index + 3;
+        panelSettings_->set(values);
+    });
+    general->addHeading("Computer");
+    general->addSwitch("Keep the screen on while playing", settings_.values().getBoolValue("keepScreenOn", true),
+                       [this](bool on) { settings_.values().setValue("keepScreenOn", on); });
+#if JUCE_WINDOWS
+    general->addButton("Open .psarc files with ToanJam", "Set as default", [] { associatePsarcFiles(); });
+#endif
+
+    auto about = std::make_unique<SettingsPage>();
+    about->addHeading("ToanJam " TOANJAM_VERSION);
+    about->addText("A free guitar practice app: play along, read tab and write your own.\n"
+                   "\n"
+                   "Free software under the GNU Affero General Public License 3.\n"
+                   "It comes with no warranty.");
+    about->addButton("Source code", "Open on GitHub",
+                     [] { juce::URL("https://github.com/LessUnderRated/ToanJam").launchInDefaultBrowser(); });
+
+    auto preferences = std::make_unique<Preferences>();
+    preferences->addPage("General", std::move(general));
+    preferences->addPage("Shortcuts", std::make_unique<juce::KeyMappingEditorComponent>(*commands_.getKeyMappings(), true));
+    preferences->addPage("About", std::move(about));
+    return preferences;
+}
+
+void MainComponent::setDarkTheme(bool dark)
+{
+    theme_.setDark(dark);
+    settings_.values().setValue("darkTheme", dark);
+    sendLookAndFeelChange();
+    for (auto& [command, window] : tools_)
+        if (window != nullptr)
+        {
+            window->sendLookAndFeelChange();
+            applyTitleBarTheme(*window, dark);
+        }
+    if (onThemeChanged)
+        onThemeChanged(dark);
+}
+
 void MainComponent::toggleTool(juce::CommandID command)
 {
     auto& window = tools_[command];
+    if (command == optionsPreferences && !isToolShowing(command))
+        window = nullptr; // its values may have changed elsewhere since it was built
     if (window == nullptr)
     {
         juce::ApplicationCommandInfo info(command);
@@ -442,7 +570,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                         transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
                         transportLoop, transportLoopStart, transportLoopEnd, transportMetronome, transportCountIn,
                         transportSlower, transportFaster, transportTrainer, trackNext, trackPrevious, trackGhost,
-                        toolsScales, toolsChords, optionsAssociate });
+                        toolsScales, toolsChords, optionsPreferences });
 }
 
 void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCommandInfo& info)
@@ -499,7 +627,7 @@ void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCom
             set("Show the other guitar faintly", "Track", 'g', shift, highway_.isGhostNotesVisible());
             info.setActive(document_.song()->ghostPartnerIndex(document_.activeTrackIndex()).has_value());
             break;
-        case optionsAssociate: set("Open .psarc files with ToanJam", "Options"); break;
+        case optionsPreferences: set("Preferences", "Options", ',', ctrl, isToolShowing(command)); break;
         default: break;
     }
 }
@@ -540,11 +668,11 @@ bool MainComponent::perform(const InvocationInfo& info)
         case transportFaster: transportBar_.nudgeRate(1); break;
         case transportTrainer:
         case toolsScales:
+        case optionsPreferences:
         case toolsChords: toggleTool(info.commandID); break;
         case trackNext: stepTrack(1); break;
         case trackPrevious: stepTrack(-1); break;
         case trackGhost: highway_.setGhostNotesVisible(!highway_.isGhostNotesVisible()); break;
-        case optionsAssociate: associatePsarcFiles(); break;
         default: return false;
     }
     commands_.commandStatusChanged();
@@ -615,15 +743,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int, const juce::String& name)
     }
     else if (name == "Options")
     {
-        menu.addItem("Dark theme", true, theme_.isDark(), [this]
-        {
-            theme_.setDark(!theme_.isDark());
-            settings_.values().setValue("darkTheme", theme_.isDark());
-            sendLookAndFeelChange();
-            if (onThemeChanged)
-                onThemeChanged(theme_.isDark());
-        });
-        add({ optionsAssociate });
+        add({ optionsPreferences });
+        menu.addItem("Dark theme", true, theme_.isDark(), [this] { setDarkTheme(!theme_.isDark()); });
     }
     return menu;
 }

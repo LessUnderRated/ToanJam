@@ -16,7 +16,7 @@ enum CommandId : juce::CommandID
     transportSlower, transportFaster, transportRecord,
     trackNext, trackPrevious, trackGhost,
     toolsTuner, toolsScales, toolsChords,
-    optionsPreferences, optionsAudio, optionsAssociate, helpAbout,
+    optionsPreferences,
     kFirstEditorCommand = 0x2000
 };
 

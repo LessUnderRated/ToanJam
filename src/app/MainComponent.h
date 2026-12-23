@@ -62,6 +62,9 @@ private:
     void showLibrary(bool show);
     void updateTitle();
     void chooseFileToOpen();
+    void loadArchive(const juce::File& file, const std::string& songKey);
+    void setBackingTrack(const juce::File& file);
+    void loadBackingTrack(); // after the song may have changed which file it plays
     void finishOpening(std::function<void()> apply, const juce::String& error);
     void showError(const juce::String& title, const juce::String& message);
     void seekByMeasures(int count);
@@ -72,6 +75,8 @@ private:
     // Opens the window for a tool, building it the first time; closes it if it is showing.
     void toggleTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makeTool(juce::CommandID command);
+    std::unique_ptr<juce::Component> makePreferences();
+    void setDarkTheme(bool dark);
     bool isToolShowing(juce::CommandID command) const;
     void insertChord(const ScoreChord& chord);
 
@@ -95,6 +100,7 @@ private:
     juce::ThreadPool loader_ { juce::ThreadPoolOptions {}.withThreadName("Song loader").withNumberOfThreads(1) };
     int openRequest_ = 0; // only the newest request may replace the song
     bool loading_ = false;
+    std::string backingPath_; // what the transport has loaded
     std::unique_ptr<juce::FileChooser> chooser_;
     std::map<juce::CommandID, std::unique_ptr<juce::DocumentWindow>> tools_;
 };
