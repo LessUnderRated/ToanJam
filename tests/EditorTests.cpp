@@ -2,8 +2,10 @@
 
 #include <set>
 
-#include "editor/EditorCommands.h"
+#include "editor/CurveEditor.h"
+#include "editor/EditorComponent.h"
 #include "editor/ScoreClip.h"
+#include "editor/TrackPropertiesPanel.h"
 #include "scoreview/Rhythm.h"
 
 namespace toanjam
@@ -488,5 +490,134 @@ private:
 };
 
 static EditorControllerTests editorControllerTests;
+
+class EditorComponentTests final : public juce::UnitTest
+{
+public:
+    EditorComponentTests() : juce::UnitTest("Editor component", "editor") {}
+
+    void runTest() override
+    {
+        SongDocument document;
+        TransportEngine transport;
+        auto score = quarters(30);
+        edits::cloneTrack(score, 0);
+        edits::addTrack(score, 2, { "Bass", 33, false, 0xff3d9bff, Clef::bass, { 28, 33, 38, 43 } });
+        document.openScore(score);
+        transport.setSong(document.song());
+        transport.setDurationSec(document.timeline().back().endSec);
+
+        EditorComponent editor(document, transport);
+        editor.commands().available = [] { return true; };
+        editor.setVisible(true);
+        editor.setSize(1300, 640);
+        auto& c = editor.controller();
+        auto& canvas = editor.canvas();
+        auto now = 1.0;
+        const auto settle = [&] { for (int i = 0; i < 90; ++i) editor.updateFrame(now += 1.0 / 60.0); };
+        const auto placeOf = [&](int measure, int beat, int string)
+        {
+            c.moveCursor({ 0, measure, 0, beat, string }, false);
+            settle();
+            return canvas.cursorArea().getCentre().toFloat();
+        };
+
+        beginTest("a click lands on the string and beat it points at");
+        const auto target = placeOf(1, 2, 4);
+        c.moveCursor({ 0, 0, 0, 0, 0 }, false);
+        canvas.mouseDown(mouse(canvas, target, target));
+        canvas.mouseUp(mouse(canvas, target, target));
+        expect(c.cursor() == SongDocument::Cursor { 0, 1, 0, 2, 4 });
+        expect(!c.hasRange());
+        expectWithinAbsoluteError(transport.getPositionSec(), 3.0, 1.0e-6); // play starts at the cursor
+
+        beginTest("a drag selects the beats in between, over the bar line");
+        const auto end = placeOf(2, 1, 4);
+        const auto start = placeOf(1, 2, 4);
+        canvas.mouseDown(mouse(canvas, start, start));
+        canvas.mouseDrag(mouse(canvas, end, start));
+        canvas.mouseUp(mouse(canvas, end, start));
+        expect(c.beats().first == edits::BeatAddress { 1, 2 } && c.beats().last == edits::BeatAddress { 2, 1 });
+        expectEquals(c.state().beats, 4);
+
+        beginTest("clicking a strip makes that track active");
+        const juce::Point<float> strip(200.0f, static_cast<float>(canvas.rowOf(2).getStart() + 10));
+        canvas.mouseDown(mouse(canvas, strip, strip));
+        expectEquals(static_cast<int>(document.activeTrackIndex()), 2);
+        expectEquals(canvas.layout().strings, 4);
+
+        beginTest("keys type frets and run commands");
+        c.moveCursor({ 0, 0, 0, 0, 5 }, false);
+        expect(editor.keyPressed(juce::KeyPress('7', juce::ModifierKeys(), '7')));
+        const auto* first = edits::beatAt(c.score(), 0, 0, { 0, 0 });
+        expect(edits::noteAt(*first, 5) != nullptr && edits::noteAt(*first, 5)->fret == 7);
+        expect(editor.keyPressed(juce::KeyPress('v')));
+        expect(c.state().has(Technique::vibrato));
+        expect(!editor.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey))); // playback belongs to the app
+
+        beginTest("palette buttons follow the selection and act on it");
+        editor.palette().showPage(PaletteComponent::Page::note);
+        auto* vibrato = findButton(editor.palette(), "Vibrato");
+        auto* mute = findButton(editor.palette(), "Palm mute");
+        expect(vibrato != nullptr && mute != nullptr);
+        if (vibrato == nullptr || mute == nullptr)
+            return;
+        expect(vibrato->getToggleState() && !mute->getToggleState());
+        mute->onClick();
+        expect(mute->getToggleState() && c.state().has(Technique::palmMute));
+        c.moveByBeat(1, false);
+        expect(!mute->getToggleState());
+
+        beginTest("track properties keep usual tunings when strings are added");
+        TrackPropertiesPanel guitar("", "", {});
+        guitar.setStringCount(8);
+        expect(guitar.properties().tuningMidi == std::vector<int> { 30, 35, 40, 45, 50, 55, 59, 64 });
+        guitar.setStringCount(6);
+        expect(guitar.properties().tuningMidi == edits::TrackProperties().tuningMidi);
+        TrackPropertiesPanel bass("", "", { "Bass", 33, false, 0, Clef::bass, { 28, 33, 38, 43 } });
+        bass.setStringCount(6);
+        expect(bass.properties().tuningMidi == std::vector<int> { 23, 28, 33, 38, 43, 48 });
+
+        beginTest("a bend can be drawn by hand");
+        CurveEditor curve(CurveEditor::Kind::bend, {});
+        auto changes = 0;
+        curve.onChange = [&](const std::vector<CurvePoint>&) { ++changes; };
+        const juce::Point<float> middle(static_cast<float>(curve.getWidth()) * 0.55f, static_cast<float>(curve.getHeight()) * 0.5f);
+        curve.mouseDown(mouse(curve, middle, middle));
+        expectEquals(static_cast<int>(curve.curve().size()), 3);
+        const auto raised = curve.curve()[1].semitones;
+        curve.mouseDrag(mouse(curve, middle.translated(0.0f, -60.0f), middle));
+        curve.mouseUp(mouse(curve, middle.translated(0.0f, -60.0f), middle));
+        expect(curve.curve()[1].semitones > raised);
+        expect(std::fmod(curve.curve()[1].semitones, 0.5f) == 0.0f);
+        curve.mouseDoubleClick(mouse(curve, middle.translated(0.0f, -60.0f), middle.translated(0.0f, -60.0f)));
+        expectEquals(static_cast<int>(curve.curve().size()), 2);
+        expect(changes >= 3);
+    }
+
+private:
+    static juce::MouseEvent mouse(juce::Component& target, juce::Point<float> at, juce::Point<float> down)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                 juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY,
+                 &target, &target, now, down, now, 1, at != down };
+    }
+
+    static PaletteButton* findButton(juce::Component& parent, const juce::String& text)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* button = dynamic_cast<PaletteButton*>(child); button != nullptr && button->getButtonText() == text)
+                return button;
+            if (auto* found = findButton(*child, text))
+                return found;
+        }
+        return nullptr;
+    }
+};
+
+static EditorComponentTests editorComponentTests;
 
 } // namespace toanjam

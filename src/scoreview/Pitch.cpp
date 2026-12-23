@@ -145,11 +145,4 @@ DrumSymbol drumSymbol(int drumKey)
     }
 }
 
-juce::String drumName(int drumKey)
-{
-    if (const auto* name = juce::MidiMessage::getRhythmInstrumentName(drumKey))
-        return name;
-    return "Drum " + juce::String(drumKey);
-}
-
 } // namespace toanjam

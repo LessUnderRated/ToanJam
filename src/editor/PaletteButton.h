@@ -17,7 +17,6 @@ public:
     void setGlyph(char32_t code, float pixelsPerSpace);
     void setDrawing(Draw draw) { draw_ = std::move(draw); }
     void setDropDown(bool dropDown) { dropDown_ = dropDown; } // small arrow: opens more choices
-    void setLeftAligned(bool left) { leftAligned_ = left; }
 
     std::function<bool()> isOn;      // polled by refresh()
     std::function<bool()> isUsable;
@@ -29,7 +28,6 @@ public:
 private:
     Draw draw_;
     bool dropDown_ = false;
-    bool leftAligned_ = false;
 };
 
 // Centres a music glyph in an area.

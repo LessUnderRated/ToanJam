@@ -64,8 +64,6 @@ struct LayoutOptions
     bool numbersAndLabels = true; // measure numbers and section labels
     int activeVoice = -1;       // the other voice is dimmed; -1 = neither
     float width = 0.0f;         // of a system; 0 = everything on one endless system
-
-    bool operator==(const LayoutOptions&) const = default;
 };
 
 struct BeatSlot

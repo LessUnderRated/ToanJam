@@ -70,7 +70,6 @@ constexpr char32_t metronomeWhole = 0xeca2;
 constexpr char32_t metronomeHalf = 0xeca3;
 constexpr char32_t metronomeQuarter = 0xeca5;
 constexpr char32_t metronomeEighth = 0xeca7; // 16th, 32nd, 64th follow in twos
-constexpr char32_t metronomeDot = 0xecb7;
 
 } // namespace toanjam::glyphs
 

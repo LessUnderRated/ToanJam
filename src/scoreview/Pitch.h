@@ -37,6 +37,5 @@ struct DrumSymbol
     bool open = false; // small circle above, for an open hi-hat
 };
 DrumSymbol drumSymbol(int drumKey);
-juce::String drumName(int drumKey);
 
 } // namespace toanjam

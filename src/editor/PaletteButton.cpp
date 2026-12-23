@@ -53,8 +53,7 @@ void PaletteButton::paintButton(juce::Graphics& g, bool highlighted, bool down)
         return;
     }
     g.setFont(Theme::uiFont(12.5f));
-    g.drawFittedText(getButtonText(), area.withTrimmedLeft(leftAligned_ ? 6.0f : 0.0f).toNearestInt(),
-                     leftAligned_ ? juce::Justification::centredLeft : juce::Justification::centred, 1, 0.8f);
+    g.drawFittedText(getButtonText(), area.toNearestInt(), juce::Justification::centred, 1, 0.8f);
 }
 
 void drawGlyphCentred(juce::Graphics& g, char32_t code, juce::Rectangle<float> area, float pixelsPerSpace)
