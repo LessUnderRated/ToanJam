@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 
 #include "app/MainComponent.h"
+#include "app/Preferences.h"
 #include "library/SongPicker.h"
 
 namespace toanjam
@@ -70,6 +71,39 @@ public:
         expectEquals(picker.getNumRows(), 0);
         picker.search({});
         snapshot(picker, "song-picker");
+
+        beginTest("preference pages report changes and only one shows at a time");
+        Theme theme;
+        Preferences preferences;
+        preferences.setLookAndFeel(&theme);
+        auto switched = false;
+        auto chosen = -1;
+        auto first = std::make_unique<SettingsPage>();
+        first->addHeading("Appearance");
+        first->addChoice("Theme", { "Dark", "Light" }, 0, [&](int index) { chosen = index; });
+        first->addHeading("Computer");
+        first->addSwitch("Keep the screen on while playing", false, [&](bool on) { switched = on; });
+        first->addButton("Open .psarc files with ToanJam", "Set as default", [] {});
+        first->addText("One line\nand another");
+        auto& page = *first;
+        preferences.addPage("General", std::move(first));
+        auto second = std::make_unique<SettingsPage>();
+        auto& other = *second;
+        preferences.addPage("About", std::move(second));
+        expect(page.isVisible() && !other.isVisible());
+        for (auto* child : page.getChildren())
+        {
+            if (auto* toggle = dynamic_cast<juce::ToggleButton*>(child))
+                toggle->setToggleState(true, juce::sendNotificationSync);
+            if (auto* box = dynamic_cast<juce::ComboBox*>(child))
+                box->setSelectedItemIndex(1, juce::sendNotificationSync);
+        }
+        expect(switched);
+        expectEquals(chosen, 1);
+        snapshot(preferences, "preferences");
+        preferences.showPage(1);
+        expect(!page.isVisible() && other.isVisible());
+        preferences.setLookAndFeel(nullptr);
     }
 
 private:

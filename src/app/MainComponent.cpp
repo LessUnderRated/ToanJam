@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 
 #include "app/FileAssociation.h"
+#include "app/Preferences.h"
 #include "app/ToolWindow.h"
 #include "ingest/CdlcLoader.h"
 #include "library/SongPicker.h"
@@ -320,6 +321,10 @@ void MainComponent::timerCallback()
 {
     header_.update();
     transportBar_.update();
+
+    const auto keepScreenOn = transport_.isPlaying() && settings_.values().getBoolValue("keepScreenOn", true);
+    if (juce::Desktop::isScreenSaverEnabled() == keepScreenOn)
+        juce::Desktop::setScreenSaverEnabled(!keepScreenOn);
 }
 
 // ---------------------------------------------------------------- Transport helpers
@@ -403,15 +408,76 @@ std::unique_ptr<juce::Component> MainComponent::makeTool(juce::CommandID command
         return scales;
     }
 
+    if (command == optionsPreferences)
+        return makePreferences();
+
     auto chords = std::make_unique<ChordBrowser>(document_);
     chords->onInsert = [this](const ScoreChord& chord) { insertChord(chord); };
     chords->setSize(900, 600);
     return chords;
 }
 
+std::unique_ptr<juce::Component> MainComponent::makePreferences()
+{
+    auto general = std::make_unique<SettingsPage>();
+    general->addHeading("Appearance");
+    general->addChoice("Theme", { "Dark", "Light" }, theme_.isDark() ? 0 : 1, [this](int index) { setDarkTheme(index == 0); });
+    general->addHeading("Instrument");
+    general->addSwitch("Left-handed fretboard and piano tools", panelSettings_->values().leftHanded, [this](bool on)
+    {
+        auto values = panelSettings_->values();
+        values.leftHanded = on;
+        panelSettings_->set(values);
+    });
+    general->addChoice("Middle C is called", { "C3", "C4", "C5" }, panelSettings_->values().middleCOctave - 3, [this](int index)
+    {
+        auto values = panelSettings_->values();
+        values.middleCOctave = index + 3;
+        panelSettings_->set(values);
+    });
+    general->addHeading("Computer");
+    general->addSwitch("Keep the screen on while playing", settings_.values().getBoolValue("keepScreenOn", true),
+                       [this](bool on) { settings_.values().setValue("keepScreenOn", on); });
+#if JUCE_WINDOWS
+    general->addButton("Open .psarc files with ToanJam", "Set as default", [] { associatePsarcFiles(); });
+#endif
+
+    auto about = std::make_unique<SettingsPage>();
+    about->addHeading("ToanJam " TOANJAM_VERSION);
+    about->addText("A free guitar practice app: play along, read tab and write your own.\n"
+                   "\n"
+                   "Free software under the GNU Affero General Public License 3.\n"
+                   "It comes with no warranty.");
+    about->addButton("Source code", "Open on GitHub",
+                     [] { juce::URL("https://github.com/LessUnderRated/ToanJam").launchInDefaultBrowser(); });
+
+    auto preferences = std::make_unique<Preferences>();
+    preferences->addPage("General", std::move(general));
+    preferences->addPage("Shortcuts", std::make_unique<juce::KeyMappingEditorComponent>(*commands_.getKeyMappings(), true));
+    preferences->addPage("About", std::move(about));
+    return preferences;
+}
+
+void MainComponent::setDarkTheme(bool dark)
+{
+    theme_.setDark(dark);
+    settings_.values().setValue("darkTheme", dark);
+    sendLookAndFeelChange();
+    for (auto& [command, window] : tools_)
+        if (window != nullptr)
+        {
+            window->sendLookAndFeelChange();
+            applyTitleBarTheme(*window, dark);
+        }
+    if (onThemeChanged)
+        onThemeChanged(dark);
+}
+
 void MainComponent::toggleTool(juce::CommandID command)
 {
     auto& window = tools_[command];
+    if (command == optionsPreferences && !isToolShowing(command))
+        window = nullptr; // its values may have changed elsewhere since it was built
     if (window == nullptr)
     {
         juce::ApplicationCommandInfo info(command);
@@ -504,7 +570,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& commands)
                         transportPlay, transportStop, transportToStart, transportToEnd, transportBack, transportForward,
                         transportLoop, transportLoopStart, transportLoopEnd, transportMetronome, transportCountIn,
                         transportSlower, transportFaster, transportTrainer, trackNext, trackPrevious, trackGhost,
-                        toolsScales, toolsChords, optionsAssociate });
+                        toolsScales, toolsChords, optionsPreferences });
 }
 
 void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCommandInfo& info)
@@ -561,7 +627,7 @@ void MainComponent::getCommandInfo(juce::CommandID command, juce::ApplicationCom
             set("Show the other guitar faintly", "Track", 'g', shift, highway_.isGhostNotesVisible());
             info.setActive(document_.song()->ghostPartnerIndex(document_.activeTrackIndex()).has_value());
             break;
-        case optionsAssociate: set("Open .psarc files with ToanJam", "Options"); break;
+        case optionsPreferences: set("Preferences", "Options", ',', ctrl, isToolShowing(command)); break;
         default: break;
     }
 }
@@ -602,11 +668,11 @@ bool MainComponent::perform(const InvocationInfo& info)
         case transportFaster: transportBar_.nudgeRate(1); break;
         case transportTrainer:
         case toolsScales:
+        case optionsPreferences:
         case toolsChords: toggleTool(info.commandID); break;
         case trackNext: stepTrack(1); break;
         case trackPrevious: stepTrack(-1); break;
         case trackGhost: highway_.setGhostNotesVisible(!highway_.isGhostNotesVisible()); break;
-        case optionsAssociate: associatePsarcFiles(); break;
         default: return false;
     }
     commands_.commandStatusChanged();
@@ -677,15 +743,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int, const juce::String& name)
     }
     else if (name == "Options")
     {
-        menu.addItem("Dark theme", true, theme_.isDark(), [this]
-        {
-            theme_.setDark(!theme_.isDark());
-            settings_.values().setValue("darkTheme", theme_.isDark());
-            sendLookAndFeelChange();
-            if (onThemeChanged)
-                onThemeChanged(theme_.isDark());
-        });
-        add({ optionsAssociate });
+        add({ optionsPreferences });
+        menu.addItem("Dark theme", true, theme_.isDark(), [this] { setDarkTheme(!theme_.isDark()); });
     }
     return menu;
 }
