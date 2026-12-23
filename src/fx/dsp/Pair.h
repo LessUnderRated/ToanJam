@@ -61,7 +61,6 @@ public:
     friend Pair clamp(Pair x, double limit) { return min(max(x, -limit), limit); }
     double mean() const { return 0.5 * (left() + right()); }
     double peak() const { return std::max(std::abs(left()), std::abs(right())); }
-    Pair swapped() const { return { right(), left() }; }
 };
 
 } // namespace toanjam::fx

@@ -16,7 +16,6 @@ constexpr int kLoadWidth = 104;
 
 FxModuleEditor::FxModuleEditor(FxSession& session) : session_(session)
 {
-    load_.setTooltip("Use an impulse response of your own (a WAV file). You can also drop one here");
     load_.onClick = [this]
     {
         if (onLoadImpulse)
@@ -46,6 +45,9 @@ void FxModuleEditor::refresh()
     for (auto& control : controls_)
         control->refresh();
     const auto& settings = session_.settings();
+    load_.setTooltip(session_.chain()->isImpulseMissing()
+                         ? settings.cabinetFile + " is not there any more, so a built-in cabinet plays instead. Load it again"
+                         : juce::String("Use an impulse response of your own (a WAV file). You can also drop one here"));
     picture_.show(module_, settings, bpm_, session_.library().impulseFolder().getChildFile(settings.cabinetFile));
     repaint();
 }
@@ -125,10 +127,11 @@ void FxModuleEditor::paint(juce::Graphics& g)
     {
         const auto& file = session_.settings().cabinetFile;
         const auto missing = session_.chain()->isImpulseMissing();
-        const auto text = file.isEmpty() ? juce::String("No file yet") : missing ? "Missing: " + file : file;
+        const auto offset = controls_.front()->getHeight() >= FxControl::kStackedHeight ? load_.getHeight() + 2 : -16; // level with the other names
         g.setColour(missing ? palette.record : palette.muted);
-        g.setFont(Theme::uiFont(11.0f));
-        g.drawText(text, load_.getBounds().translated(0, -16).withHeight(16).withWidth(kLoadWidth), juce::Justification::centredLeft, true);
+        g.setFont(Theme::uiFont(11.5f));
+        g.drawText(file.isEmpty() ? juce::String("No file yet") : missing ? juce::String("File missing") : file,
+                   load_.getBounds().translated(0, offset).withHeight(16).withWidth(kLoadWidth), juce::Justification::centredLeft, true);
     }
 }
 

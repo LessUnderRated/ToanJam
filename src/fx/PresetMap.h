@@ -73,10 +73,12 @@ public:
     void edit(const PresetMap::Entry& entry);
     std::function<void()> onMapEdited;
 
-    // Call for every frame. While playing it looks a moment ahead, also round the end of a
-    // loop, so the new sound is there on the first beat.
-    void update(double positionSec, double rate, bool playing, const LoopRegion& loop);
+    // Call for every frame, whether the panel shows or not. Also keeps synced echoes at the
+    // song's tempo.
     void update(const TransportEngine& transport);
+    // While playing it looks a moment ahead, also round the end of a loop, so the new sound is
+    // there on the first beat.
+    void update(double positionSec, double rate, bool playing, const LoopRegion& loop);
 
     const std::vector<PresetCue>& cues() const { return cues_; }
     const std::shared_ptr<const Song>& song() const { return song_; }

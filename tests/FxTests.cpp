@@ -625,8 +625,10 @@ private:
                 if (round % 10 == 4)
                     right[50] = std::numeric_limits<float>::infinity();
                 const auto out = play(chain, left, right, 1 + random.nextInt(2048), &random);
-                expect(std::all_of(out.left.begin(), out.left.end(), [](float x) { return std::isfinite(x) && std::abs(x) < 2000.0f; }));
-                expect(std::all_of(out.right.begin(), out.right.end(), [](float x) { return std::isfinite(x) && std::abs(x) < 2000.0f; }));
+                const auto highest = juce::jmax(peak(out.left), peak(out.right));
+                const auto finite = [](float x) { return std::isfinite(x); };
+                expect(std::all_of(out.left.begin(), out.left.end(), finite) && std::all_of(out.right.begin(), out.right.end(), finite), toJson({ {}, {}, {}, settings }));
+                expect(highest <= 4.0, toJson({ {}, {}, {}, settings }));
             }
             chain.setSettings(onlyOn({}), FxChain::Change::recall);
             play(chain, Signal(static_cast<std::size_t>(rate * 14.0), 0.0f), 2048);
@@ -748,6 +750,21 @@ private:
             logMessage(juce::String(juce::roundToInt(rate)) + " Hz: the most demanding preset, " + slowestName + ", takes " + juce::String(slowest * 100.0, 2) + "% of real time");
             expectLessThan(slowest, rate > 100000.0 ? 0.25 : 0.12);
         }
+
+        // While one sound is faded into the next both are running.
+        FxChain busy;
+        busy.prepareToPlay(kRate, 256);
+        const auto phrase = guitarPhrase(kRate);
+        const Signal part(phrase.begin(), phrase.begin() + 4800);
+        const auto start = juce::Time::getHighResolutionTicks();
+        for (int i = 0; i < 100; ++i)
+        {
+            busy.setSettings(factoryFxPresets()[static_cast<std::size_t>(i) % factoryFxPresets().size()].settings, FxChain::Change::recall);
+            play(busy, part);
+        }
+        const auto load = juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - start) / 10.0;
+        logMessage("Another preset ten times a second takes " + juce::String(load * 100.0, 2) + "% of real time");
+        expectLessThan(load, 0.25);
     }
 
     static void writeWav(const juce::File& file, double rate, int length)

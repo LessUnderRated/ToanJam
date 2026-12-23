@@ -487,6 +487,10 @@ private:
             return 0.0;
         };
         expectEquals(session.presetName(), juce::String("Quiet"));
+        expectWithinAbsoluteError(session.chain()->tempo(), 120.0, 0.01);
+        engine.setPlaybackRate(0.5);
+        switcher.update(engine);
+        expectWithinAbsoluteError(session.chain()->tempo(), 60.0, 0.01, "echoes follow the slowed down song");
         const auto loud = levelAt(11.5);
         expectWithinAbsoluteError(levelAt(11.88), loud, 1.0, "nothing changes too early");
         expectWithinAbsoluteError(levelAt(12.02), loud - 20.0, 1.5, "all of it has changed on the beat");

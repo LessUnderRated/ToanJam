@@ -68,6 +68,7 @@ void FxPresetBrowser::filter()
         if (rows_.size() > start)
             rows_.insert(rows_.begin() + static_cast<std::ptrdiff_t>(start), Row { group, {}, {} });
     }
+    list_.setVisible(!rows_.empty());
     list_.updateContent();
     list_.deselectAllRows();
     for (int i = 0; i < getNumRows(); ++i)

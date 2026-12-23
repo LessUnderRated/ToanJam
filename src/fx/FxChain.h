@@ -39,6 +39,7 @@ public:
 
     // ---- Any thread
     void setTempo(double bpm) { bpm_.store(bpm); } // as heard, so with the playback rate worked in
+    double tempo() const { return bpm_.load(); }
 
     float consumeInputPeak() { return inputPeak_.exchange(0.0f); } // of the raw input
     float consumeOutputPeak(int side) { return outputPeak_[static_cast<std::size_t>(side)].exchange(0.0f); }

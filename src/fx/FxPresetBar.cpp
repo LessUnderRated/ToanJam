@@ -197,7 +197,7 @@ void FxPresetBar::showMenu()
                Browser::saveMode | Browser::canSelectFiles | Browser::warnAboutOverwriting,
                [this](const juce::File& file) { report(session_.exportTo(file.withFileExtension("json"))); });
     });
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(more_));
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(more_).withDeletionCheck(*this));
 }
 
 // ---------------------------------------------------------------- Looks

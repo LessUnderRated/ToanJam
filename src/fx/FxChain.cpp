@@ -9,6 +9,7 @@ namespace
 {
 constexpr float kFullScale = 0.998f;
 constexpr float kInputLimit = 16.0f;
+constexpr double kOutputLimit = 4.0; // every knob at its end adds up to 80 dB; nobody behind the chain should get that
 
 // Whether one set of values can glide into the other, or needs a path of its own.
 bool canGlide(const FxValues& a, const FxValues& b)
@@ -281,8 +282,9 @@ void FxChain::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 
         for (int i = 0; i < count; ++i)
         {
-            const auto l = left[done + i] = static_cast<float>(output[static_cast<std::size_t>(i)].left());
-            const auto r = right[done + i] = static_cast<float>(output[static_cast<std::size_t>(i)].right());
+            const auto sum = clamp(output[static_cast<std::size_t>(i)], kOutputLimit);
+            const auto l = left[done + i] = static_cast<float>(sum.left());
+            const auto r = right[done + i] = static_cast<float>(sum.right());
             outputPeak = { juce::jmax(outputPeak[0], std::abs(l)), juce::jmax(outputPeak[1], std::abs(r)) };
         }
         done += count;

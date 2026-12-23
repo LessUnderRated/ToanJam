@@ -24,7 +24,7 @@ FxPanel::FxPanel(FxSession& session, PresetSwitcher& switcher, SongDocument& doc
     bar_.onSongParts = [this]
     {
         songPartsMenu(switcher_, session_, *document_.score(), document_.timeline(), transport_.getPositionSec())
-            .showMenuAsync(juce::PopupMenu::Options().withTargetComponent(bar_.songParts()));
+            .showMenuAsync(juce::PopupMenu::Options().withTargetComponent(bar_.songParts()).withDeletionCheck(*this));
     };
     editor_.onLoadImpulse = [this]
     {
@@ -84,7 +84,7 @@ void FxPanel::frame()
     strip_.setLevels(levels);
     editor_.setLevels(levels);
     bar_.setClipping(levels.clipping);
-    editor_.setBpm(std::round(document_.song()->bpmAt(transport_.getPositionSec()) * transport_.getPlaybackRate() * 10.0) / 10.0);
+    editor_.setBpm(std::round(chain.tempo() * 10.0) / 10.0);
     if (shownParts_ != switcher_.map().entries.size())
         refresh();
 }

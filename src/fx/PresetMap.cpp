@@ -210,7 +210,10 @@ void PresetSwitcher::update(double positionSec, double rate, bool playing, const
 
 void PresetSwitcher::update(const TransportEngine& transport)
 {
-    update(transport.getPositionSec(), transport.getPlaybackRate(), transport.isPlaying(), transport.getLoopRegion());
+    const auto position = transport.getPositionSec(), rate = transport.getPlaybackRate();
+    if (song_ != nullptr)
+        session_.chain()->setTempo(song_->bpmAt(position) * rate);
+    update(position, rate, transport.isPlaying(), transport.getLoopRegion());
 }
 
 } // namespace toanjam
