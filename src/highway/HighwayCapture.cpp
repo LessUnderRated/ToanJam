@@ -85,7 +85,7 @@ juce::Image HighwayCapture::render(const Moment& moment, int width, int height, 
     const auto start = juce::Time::getMillisecondCounterHiRes();
     impl_->scene.build(*impl_->song, settings, frame);
     const auto built = juce::Time::getMillisecondCounterHiRes();
-    impl_->pipeline.draw(impl_->scene, frame, settings.glow);
+    impl_->pipeline.draw(impl_->scene, frame);
     const auto submitted = juce::Time::getMillisecondCounterHiRes();
     glFinish();
     times_ = { built - start, submitted - built, juce::Time::getMillisecondCounterHiRes() - submitted };

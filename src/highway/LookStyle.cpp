@@ -6,26 +6,32 @@ namespace toanjam::highway
 const LookStyle& styleOf(HighwayLook look)
 {
     static const LookStyle stage {
-        {},
+        { 5.53f, 8.63f, 0.2541f, 0.3541f, 0.55f, 8.0f, 0.95f },
+        { 8.23f, 8.90f, 0.4476f, 0.3443f, 0.55f, 8.0f, 0.95f },
         false,
         { 0.0009f, 0.0012f, 0.0018f },
-        { 0.0030f, 0.0065f, 0.0120f },
+        { 0.0016f, 0.0028f, 0.0045f },
         1.0f,
-        { 0.014f, 0.205f, 0.220f, 0.62f },
-        { 0.050f, 0.397f, 0.745f, 0.042f },
-        { 0.060f, 0.420f, 0.560f, 0.30f },
+        { 0.0137f, 0.2542f, 0.2623f, 0.53f },
+        { 0.275f, 0.366f, 0.434f, 0.020f },
     };
     static const LookStyle lane {
-        { 7.4f, 7.7f, 0.475f, 1.0f, 5.6f, 0.9f },
+        { 4.72f, 7.28f, 0.2935f, 0.3346f, 1.0f, 5.6f, 0.90f },
+        { 7.55f, 7.82f, 0.4786f, 0.3346f, 1.0f, 5.6f, 0.90f },
         true,
-        { 0.0014f, 0.0030f, 0.0050f },
-        { 0.0030f, 0.0090f, 0.0170f },
+        { 0.0015f, 0.0033f, 0.0052f },
+        { 0.0020f, 0.0050f, 0.0085f },
         0.0f,
-        { 0.018f, 0.082f, 0.147f, 0.60f },
-        { 0.050f, 0.397f, 0.745f, 0.125f },
-        { 0.080f, 0.450f, 0.780f, 0.60f },
+        { 0.0176f, 0.0823f, 0.1470f, 0.55f },
+        { 0.275f, 0.366f, 0.434f, 0.042f },
     };
     return look == HighwayLook::lane ? lane : stage;
+}
+
+const CameraPose& poseFor(const HighwaySettings& settings)
+{
+    const auto& style = styleOf(settings.look);
+    return settings.cameraHeight == HighwayCameraHeight::high ? style.high : style.low;
 }
 
 } // namespace toanjam::highway

@@ -118,7 +118,6 @@ struct Outline
 };
 
 Outline roundedBox(float halfWidth, float halfHeight, float corner);
-Outline diamond(float halfWidth, float halfHeight, float corner);
 Outline pointedBar(float halfWidth, float halfHeight, float point); // ends taper to a point
 
 struct SolidLook

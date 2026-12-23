@@ -19,7 +19,6 @@ SceneLayout::SceneLayout(int stringCount, int fretCount, const HighwaySettings& 
       fretCount_(std::max(1, fretCount)),
       lowAtBottom_(settings.lowStringAtBottom),
       direction_(settings.leftHanded ? -1.0f : 1.0f),
-      spacing_(std::min(0.42f, 2.5f / static_cast<float>(std::max(1, stringCount_ - 1)))),
       unitsPerSecond_(kLength / std::max(0.5f, settings.visibleSeconds))
 {
 }
@@ -42,12 +41,12 @@ float SceneLayout::cellWidth(int fret) const
 float SceneLayout::stringY(int stringIndex) const
 {
     const auto index = std::clamp(stringIndex, 0, stringCount_ - 1);
-    return kLowestRow + spacing_ * static_cast<float>(lowAtBottom_ ? index : stringCount_ - 1 - index);
+    return kLowestRow + kStringSpacing * static_cast<float>(lowAtBottom_ ? index : stringCount_ - 1 - index);
 }
 
 float SceneLayout::topY() const
 {
-    return kLowestRow + spacing_ * (static_cast<float>(stringCount_ - 1) + 0.75f);
+    return kLowestRow + kStringSpacing * static_cast<float>(stringCount_ - 1) + 0.24f;
 }
 
 } // namespace toanjam::highway

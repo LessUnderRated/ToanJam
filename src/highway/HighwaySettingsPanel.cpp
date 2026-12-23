@@ -12,6 +12,7 @@ constexpr int kRowHeight = 30;
 constexpr int kGroupGap = 14;
 constexpr int kMargin = 16;
 constexpr int kLabelWidth = 104;
+constexpr int kValueWidth = 46;
 
 // Buttons side by side of which exactly one is on.
 class ChoiceBar final : public juce::Component
@@ -53,19 +54,20 @@ HighwaySettingsPanel::HighwaySettingsPanel(const HighwaySettings& settings)
     : settings_(settings)
 {
     addChoice("Look", &HighwaySettings::look, { "Stage", "Lane" });
+    addChoice("Camera height", &HighwaySettings::cameraHeight, { "Low", "High" });
+    addSlider("Notes open", &HighwaySettings::revealSeconds, HighwaySettings::kMinReveal, HighwaySettings::kMaxReveal, true);
     addSwitch("Left-handed", &HighwaySettings::leftHanded);
     addSwitch("Low string at the bottom", &HighwaySettings::lowStringAtBottom);
-    addChoice("Camera", &HighwaySettings::camera, { "Still", "Follow hand" });
+    addChoice("Camera moves", &HighwaySettings::camera, { "Never", "With the hand" });
     rows_.back().startsGroup = true;
-    addSlider("Notes ahead", &HighwaySettings::visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds, true);
+    addSlider("Notes visible", &HighwaySettings::visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds, true);
+    addChoice("Glow", &HighwaySettings::glow, { "None", "Soft" });
+    rows_.back().startsGroup = true;
     addSwitch("Colour-blind safe colours", &HighwaySettings::colourBlindPalette);
-    rows_.back().startsGroup = true;
     addSwitch("Show the other guitar", &HighwaySettings::ghostNotes);
     addSlider("Fret grid", &HighwaySettings::gridBrightness, 0.0f, 2.0f, false);
     rows_.back().startsGroup = true;
     addSlider("Strings", &HighwaySettings::stringBrightness, 0.0f, 2.0f, false);
-    addSlider("Fret numbers", &HighwaySettings::numberOpacity, 0.0f, 1.0f, false);
-    addSlider("Glow", &HighwaySettings::glow, 0.0f, 2.0f, false);
 
     resetButton_.onClick = [this]
     {
@@ -89,7 +91,7 @@ HighwaySettingsPanel::Row& HighwaySettingsPanel::addRow(const juce::String& labe
 {
     addAndMakeVisible(*control);
     control->setTitle(label);
-    rows_.push_back({ label, std::move(control), std::move(refreshRow), false, {} });
+    rows_.push_back({ label, std::move(control), std::move(refreshRow), {}, false, {} });
     return rows_.back();
 }
 
@@ -122,22 +124,22 @@ void HighwaySettingsPanel::addSwitch(const juce::String& label, bool HighwaySett
 
 void HighwaySettingsPanel::addSlider(const juce::String& label, float HighwaySettings::*field, float low, float high, bool seconds)
 {
-    auto slider = std::make_unique<juce::Slider>(juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+    auto slider = std::make_unique<juce::Slider>(juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
     slider->getProperties().set("compactSeek", true);
-    slider->setTextBoxStyle(juce::Slider::TextBoxRight, true, 50, kRowHeight);
-    slider->setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    slider->setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    slider->textFromValueFunction = [seconds](double value)
-    { return seconds ? juce::String(value, 1) + " s" : juce::String(juce::roundToInt(value * 100.0)) + "%"; };
     slider->setRange(low, high, seconds ? 0.1 : 0.05);
     slider->setDoubleClickReturnValue(true, HighwaySettings {}.*field);
     slider->onValueChange = [this, field, control = slider.get()]
     {
         settings_.*field = static_cast<float>(control->getValue());
+        repaint();
         changed();
     };
     auto refreshRow = [this, field, control = slider.get()] { control->setValue(settings_.*field, juce::dontSendNotification); };
-    addRow(label, std::move(slider), std::move(refreshRow));
+    addRow(label, std::move(slider), std::move(refreshRow)).value = [this, field, seconds]
+    {
+        const auto value = settings_.*field;
+        return seconds ? juce::String(value, 1) + " s" : juce::String(juce::roundToInt(value * 100.0f)) + "%";
+    };
 }
 
 void HighwaySettingsPanel::setSettings(const HighwaySettings& settings)
@@ -156,6 +158,7 @@ void HighwaySettingsPanel::refresh()
 {
     for (const auto& row : rows_)
         row.refresh();
+    repaint();
 }
 
 void HighwaySettingsPanel::paint(juce::Graphics& g)
@@ -167,6 +170,11 @@ void HighwaySettingsPanel::paint(juce::Graphics& g)
     {
         g.setColour(palette.text);
         g.drawText(row.label, row.bounds, juce::Justification::centredLeft);
+        if (row.value)
+        {
+            g.setColour(palette.muted);
+            g.drawText(row.value(), row.bounds, juce::Justification::centredRight);
+        }
         if (row.startsGroup)
         {
             g.setColour(palette.line);
@@ -186,6 +194,8 @@ void HighwaySettingsPanel::resized()
         auto control = row.bounds;
         if (row.label.isNotEmpty())
             control.removeFromLeft(kLabelWidth);
+        if (row.value)
+            control.removeFromRight(kValueWidth);
         row.control->setBounds(dynamic_cast<ChoiceBar*>(row.control.get()) != nullptr ? control.reduced(0, 2) : control);
     }
     area.removeFromTop(kGroupGap);

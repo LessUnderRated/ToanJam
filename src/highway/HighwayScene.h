@@ -12,6 +12,7 @@ namespace toanjam::highway
 struct FrameState
 {
     double playheadSec = 0.0;
+    double playbackRate = 1.0;
     LoopRegion loop;
     int countInBeats = 0; // beats left to count, 0 when not counting
     CameraView view;
@@ -20,17 +21,17 @@ struct FrameState
 };
 
 // Turns a moment of a prepared song into triangles. The same input always gives the same
-// picture: hits, glows and fades follow from the song position, not from earlier frames.
+// picture: hits and fades follow from the song position, not from earlier frames.
 class HighwayScene
 {
 public:
     void build(const PreparedSong& song, const HighwaySettings& settings, const FrameState& frame);
 
-    // In painting order. Only the solids write depth.
-    const Mesh<FlatVertex>& floor() const { return floor_; }
-    const Mesh<SolidVertex>& solids() const { return solids_; }
-    const Mesh<FlatVertex>& world() const { return world_; }
-    const Mesh<FlatVertex>& labels() const { return labels_; }   // never hidden by what stands in front
+    // In painting order, which is what keeps the numbers readable: nothing on the board can
+    // cover a tile, and nothing at all can cover a number.
+    const Mesh<FlatVertex>& board() const { return board_; }
+    const Mesh<SolidVertex>& tiles() const { return tiles_; }
+    const Mesh<FlatVertex>& numbers() const { return numbers_; }
     const Mesh<FlatVertex>& overlay() const { return overlay_; } // x and y in picture heights from the middle
 
     const Camera& camera() const { return camera_; }
@@ -41,10 +42,9 @@ private:
     TextAtlas atlas_;
     const LookStyle* style_ = &styleOf(HighwayLook::stage);
     Camera camera_ { {}, {}, 1.0f, 1.0f };
-    Mesh<FlatVertex> floor_;
-    Mesh<SolidVertex> solids_;
-    Mesh<FlatVertex> world_;
-    Mesh<FlatVertex> labels_;
+    Mesh<FlatVertex> board_;
+    Mesh<SolidVertex> tiles_;
+    Mesh<FlatVertex> numbers_;
     Mesh<FlatVertex> overlay_;
 };
 

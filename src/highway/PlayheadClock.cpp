@@ -9,7 +9,7 @@ namespace toanjam::highway
 namespace
 {
 constexpr double kJumpSec = 0.12;    // a bigger difference is a seek or a loop
-constexpr double kSettleSec = 0.25;  // time constant of the correction
+constexpr double kSettleSec = 0.5;   // time constant of the correction
 constexpr double kMaxLeadSec = 0.10; // how far to run on when readings stop coming
 } // namespace
 

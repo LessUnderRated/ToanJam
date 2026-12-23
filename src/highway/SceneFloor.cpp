@@ -26,7 +26,7 @@ void drawSurface(const Board& board, FlatPainter& floor)
     floor.floorRect(board.left, board.right, kFade, SceneLayout::kLength, 0.0f, surface, surface, plain);
 }
 
-// A band of light along the frets the hand covers, flowing over to the next position.
+// A quiet band along the frets the hand covers, flowing over to the next position.
 void drawLane(const SceneContext& c, FlatPainter& floor)
 {
     if (c.track.hand.empty())
@@ -42,22 +42,11 @@ void drawLane(const SceneContext& c, FlatPainter& floor)
                 times.push_back(t);
     times.push_back(to);
 
-    const auto& style = c.style;
-    floor.beginStrip({ Shape::line, 0.0f, 0.0f, 1.0f });
+    floor.beginStrip({ Shape::line, 0.0f });
     for (const auto t : times)
     {
         const auto [left, right] = c.laneAt(t);
-        floor.stripPoint({ left, 0.004f, c.zAt(t) }, { right, 0.004f, c.zAt(t) }, 0.0f, style.lane);
-    }
-    for (std::size_t i = 1; i < times.size(); ++i)
-    {
-        const auto a = c.laneAt(times[i - 1]);
-        const auto b = c.laneAt(times[i]);
-        const auto z0 = c.zAt(times[i - 1]);
-        const auto z1 = c.zAt(times[i]);
-        const Fill light { Shape::line, 0.6f, 0.0f, 1.0f };
-        floor.line({ a.first, kLineY, z0 }, { b.first, kLineY, z1 }, 0.045f, style.laneEdge, style.laneEdge, light);
-        floor.line({ a.second, kLineY, z0 }, { b.second, kLineY, z1 }, 0.045f, style.laneEdge, style.laneEdge, light);
+        floor.stripPoint({ left, 0.004f, c.zAt(t) }, { right, 0.004f, c.zAt(t) }, 0.0f, c.style.lane);
     }
 }
 
@@ -68,7 +57,7 @@ void drawGrid(const SceneContext& c, const Board& board, FlatPainter& floor)
     for (int fret = 0; fret <= c.layout.fretCount(); ++fret)
     {
         const auto x = c.layout.wireX(static_cast<float>(fret));
-        const auto ink = fret == 0 ? ink::white.lit(0.7f * strength).withAlpha(0.8f) : grid;
+        const auto ink = fret == 0 ? ink::white.withAlpha(0.6f) : grid;
         floor.line({ x, kLineY, 0.0f }, { x, kLineY, SceneLayout::kLength }, fret == 0 ? 0.045f : 0.028f, ink);
         floor.line({ x, kLineY, SceneLayout::kNearZ }, { x, kLineY, 0.0f }, 0.028f, ink.withAlpha(0.0f), ink.faded(0.6f));
     }
@@ -78,7 +67,7 @@ void drawGrid(const SceneContext& c, const Board& board, FlatPainter& floor)
     {
         const auto z = c.zAt(beat->timeSec);
         floor.line({ board.left, kLineY, z }, { board.right, kLineY, z }, beat->downbeat ? 0.055f : 0.028f,
-                   beat->downbeat ? grid.lit(1.9f).withAlpha(0.95f) : grid.faded(0.6f));
+                   beat->downbeat ? grid.withAlpha(0.95f) : grid.faded(0.35f));
     }
 }
 
@@ -107,7 +96,7 @@ void drawFloor(const SceneContext& c, FlatPainter& floor)
     drawGrid(c, board, floor);
 }
 
-void drawRails(const SceneContext& c, FlatPainter& world)
+void drawRails(const SceneContext& c, FlatPainter& painter)
 {
     const Board board(c.layout);
     const auto nutOnLeft = c.layout.towardsBridge() > 0.0f;
@@ -117,11 +106,11 @@ void drawRails(const SceneContext& c, FlatPainter& world)
     // leave before they would stand among the strings.
     const auto sign = [&](const juce::String& text, float z, bool left, float height, Ink ink)
     {
-        const auto width = world.textWidth(text) * height;
+        const auto width = painter.textWidth(text) * height;
         const auto margin = 0.025f * (c.camera.rightEdge(z) - c.camera.leftEdge(z));
         const auto x = left ? std::max(board.left - kRailGap, c.camera.leftEdge(z) + margin + width)
                             : std::min(board.right + kRailGap, c.camera.rightEdge(z) - margin - width);
-        world.text(text, { x, 0.12f, z }, { 1.0f, 0.0f, 0.0f }, standing, height, left ? Align::right : Align::left,
+        painter.text(text, { x, 0.12f, z }, { 1.0f, 0.0f, 0.0f }, standing, height, left ? Align::right : Align::left,
                    ink.faded(smoothstep(1.5f, 5.0f, z)));
     };
 
@@ -142,7 +131,7 @@ void drawRails(const SceneContext& c, FlatPainter& world)
         const auto z = c.zAt(section.startSec);
         if (z <= 0.0f || z >= SceneLayout::kLength)
             continue;
-        world.line({ board.left, 0.02f, z }, { board.right, 0.02f, z }, 0.09f, ink::gold.withAlpha(0.6f));
+        painter.line({ board.left, 0.02f, z }, { board.right, 0.02f, z }, 0.09f, ink::gold.withAlpha(0.6f));
         sign(juce::String(juce::CharPointer_UTF8(section.name.c_str())), z, !nutOnLeft, 0.55f,
              ink::gold);
     }

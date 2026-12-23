@@ -9,28 +9,18 @@
 namespace toanjam::highway
 {
 
-// Puts a built scene on the screen: background, floor, solids, everything flat, then
-// bloom and tone mapping. Knows nothing about songs. All calls need a current OpenGL
-// 3.2 core context.
+// Puts a built scene on the screen. Knows nothing about songs. All calls need a current
+// OpenGL 3.2 core context.
 class GlPipeline
 {
 public:
     bool create(); // false when the shaders do not compile
     void destroy();
     // Draws into the framebuffer that is bound when called.
-    void draw(const HighwayScene& scene, const FrameState& frame, float glow);
+    void draw(const HighwayScene& scene, const FrameState& frame);
 
 private:
-    static constexpr int kBloomLevels = 5;
-    enum Pass { background, solid, flat, bloomDown, bloomUp, composite, passCount };
-
-    struct Target
-    {
-        std::uint32_t framebuffer = 0;
-        std::uint32_t texture = 0;
-        int width = 0;
-        int height = 0;
-    };
+    enum Pass { background, solid, flat, composite, passCount };
 
     void resize(int width, int height);
     void releaseTargets();
@@ -40,7 +30,6 @@ private:
     void drawFlat(const Mesh<FlatVertex>& mesh);
     void drawSolid(const Mesh<SolidVertex>& mesh);
     void drawScreen();
-    void drawBloom();
 
     std::array<std::uint32_t, passCount> programs_ {};
     Pass current_ = background;
@@ -51,11 +40,13 @@ private:
     std::uint32_t atlas_ = 0;
     int atlasRevision_ = -1;
 
+    int width_ = 0;
+    int height_ = 0;
     std::uint32_t sceneFramebuffer_ = 0; // multisampled
     std::uint32_t sceneColour_ = 0;
     std::uint32_t sceneDepth_ = 0;
-    Target resolved_;
-    std::array<Target, kBloomLevels> bloom_;
+    std::uint32_t smoothFramebuffer_ = 0;
+    std::uint32_t smoothColour_ = 0;
 };
 
 } // namespace toanjam::highway

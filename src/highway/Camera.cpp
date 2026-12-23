@@ -5,7 +5,6 @@ namespace toanjam::highway
 
 namespace
 {
-constexpr float kTanHalfFov = 0.36f; // 40 degrees from top to bottom
 constexpr float kNear = 0.5f;
 constexpr float kFar = 260.0f;
 constexpr float kSpringRate = 5.0f; // 1/s
@@ -17,13 +16,22 @@ constexpr float kLeastHalfWidth = 5.4f;
 float distanceFor(float halfWidth, const CameraPose& pose, const SceneLayout& layout, float aspect)
 {
     const auto sine = std::sin(pose.pitch);
-    return (halfWidth / (kTanHalfFov * aspect) + layout.topY() * sine) / (pose.height * sine + pose.back * std::cos(pose.pitch));
+    return (halfWidth / (pose.tanHalfFov * aspect) + layout.topY() * sine) / (pose.height * sine + pose.back * std::cos(pose.pitch));
 }
 
 float halfWidthFor(float distance, const CameraPose& pose, const SceneLayout& layout, float aspect)
 {
     const auto sine = std::sin(pose.pitch);
-    return kTanHalfFov * aspect * (distance * (pose.height * sine + pose.back * std::cos(pose.pitch)) - layout.topY() * sine);
+    return pose.tanHalfFov * aspect * (distance * (pose.height * sine + pose.back * std::cos(pose.pitch)) - layout.topY() * sine);
+}
+
+// The same for the upper edge of the picture, which far notes on the top string come close
+// to when there are many strings and the camera looks down a lot.
+float distanceForHeight(const CameraPose& pose, const SceneLayout& layout)
+{
+    constexpr float kFarthestSeen = SceneLayout::kLength * 0.9f;
+    const auto slope = std::tan(pose.pitch - std::atan(pose.tanHalfFov)); // of the line of sight along that edge
+    return (layout.topY() + slope * kFarthestSeen) / (pose.height - slope * pose.back);
 }
 } // namespace
 
@@ -31,7 +39,7 @@ CameraView viewAt(const PreparedTrack& track, const SceneLayout& layout, const H
                   float aspect)
 {
     constexpr float kPastNut = 2.4f; // most empty space to leave beside the neck
-    const auto& pose = styleOf(settings.look).pose;
+    const auto& pose = poseFor(settings);
     const auto nut = layout.wireX(0.0f);
     const auto end = layout.wireX(static_cast<float>(layout.fretCount()));
     const auto span = [&](const Framing& framing)
@@ -39,7 +47,7 @@ CameraView viewAt(const PreparedTrack& track, const SceneLayout& layout, const H
     const auto fit = [&](float centre, float halfWidth, float closest)
     {
         CameraView view;
-        view.distance = std::max(closest, distanceFor(halfWidth, pose, layout, aspect));
+        view.distance = std::max({ closest, distanceFor(halfWidth, pose, layout, aspect), distanceForHeight(pose, layout) });
         const auto half = halfWidthFor(view.distance, pose, layout, aspect);
         const auto left = std::min(nut, end) - kPastNut + half;
         const auto right = std::max(nut, end) + kPastNut - half;
@@ -88,11 +96,12 @@ Camera::Camera(CameraView view, const CameraPose& pose, float aspect, float view
     eye_ = { view.centreX, pose.height * view.distance, -pose.back * view.distance };
     forward_ = { 0.0f, -std::sin(pose.pitch), std::cos(pose.pitch) };
     up_ = { 0.0f, std::cos(pose.pitch), std::sin(pose.pitch) };
-    tanHalfWidth_ = kTanHalfFov * aspect;
-    pixelsPerUnit_ = viewportHeight * 0.5f / kTanHalfFov;
+    tanHalfHeight_ = pose.tanHalfFov;
+    tanHalfWidth_ = pose.tanHalfFov * aspect;
+    pixelsPerUnit_ = viewportHeight * 0.5f / tanHalfHeight_;
 
     const auto sx = 1.0f / tanHalfWidth_;
-    const auto sy = 1.0f / kTanHalfFov;
+    const auto sy = 1.0f / tanHalfHeight_;
     const auto zScale = (kFar + kNear) / (kFar - kNear);
     const auto zShift = -2.0f * kFar * kNear / (kFar - kNear);
     const auto forwardEye = dot(forward_, eye_);
@@ -111,7 +120,7 @@ Vec3 Camera::project(Vec3 point) const
 {
     const auto offset = point - eye_;
     const auto depth = std::max(kNear, dot(offset, forward_));
-    return { offset.x / (depth * tanHalfWidth_), dot(offset, up_) / (depth * kTanHalfFov), depth };
+    return { offset.x / (depth * tanHalfWidth_), dot(offset, up_) / (depth * tanHalfHeight_), depth };
 }
 
 float Camera::halfWidthAt(float z) const

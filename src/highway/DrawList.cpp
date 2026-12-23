@@ -127,22 +127,6 @@ Outline roundedBox(float w, float h, float c)
     return o;
 }
 
-Outline diamond(float w, float h, float c)
-{
-    // Two points per side, each facing square to it, leave the tips cut off by c.
-    Outline o;
-    const auto cx = c * w / h;
-    addPoint(o, w - cx, -c, h, -w);
-    addPoint(o, w - cx, c, h, w);
-    addPoint(o, cx, h - c, h, w);
-    addPoint(o, -cx, h - c, -h, w);
-    addPoint(o, -w + cx, c, -h, w);
-    addPoint(o, -w + cx, -c, -h, -w);
-    addPoint(o, -cx, -h + c, -h, -w);
-    addPoint(o, cx, -h + c, h, -w);
-    return o;
-}
-
 Outline pointedBar(float w, float h, float point)
 {
     Outline o;

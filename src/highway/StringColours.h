@@ -18,10 +18,10 @@ namespace ink
 {
 inline const Ink white { 0.86f, 0.90f, 0.96f };
 inline const Ink silver { 0.42f, 0.47f, 0.55f };
-inline const Ink gold { 1.0f, 0.62f, 0.17f };         // chord names, sections
+inline const Ink gold { 1.0f, 0.62f, 0.17f }; // sections
 inline const Ink loop { 0.10f, 0.62f, 0.42f };
-inline const Ink board { 0.0055f, 0.0095f, 0.017f };
-inline const Ink dead { 0.23f, 0.25f, 0.29f };
+inline const Ink board { 0.0013f, 0.0022f, 0.0034f };
+inline const Ink bone { 0.88f, 0.85f, 0.75f };
 } // namespace ink
 
 } // namespace toanjam::highway

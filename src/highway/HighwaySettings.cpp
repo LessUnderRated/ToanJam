@@ -10,7 +10,10 @@ template <typename Settings, typename Visit>
 void visitFields(Settings& s, Visit&& visit)
 {
     visit("look", s.look, HighwayLook::stage, HighwayLook::lane);
+    visit("cameraHeight", s.cameraHeight, HighwayCameraHeight::low, HighwayCameraHeight::high);
+    visit("revealSeconds", s.revealSeconds, HighwaySettings::kMinReveal, HighwaySettings::kMaxReveal);
     visit("camera", s.camera, HighwayCamera::still, HighwayCamera::followHand);
+    visit("glow", s.glow, HighwayGlow::none, HighwayGlow::soft);
     visit("visibleSeconds", s.visibleSeconds, HighwaySettings::kMinSeconds, HighwaySettings::kMaxSeconds);
     visit("leftHanded", s.leftHanded, false, true);
     visit("lowStringAtBottom", s.lowStringAtBottom, false, true);
@@ -18,8 +21,6 @@ void visitFields(Settings& s, Visit&& visit)
     visit("ghostNotes", s.ghostNotes, false, true);
     visit("gridBrightness", s.gridBrightness, 0.0f, 2.0f);
     visit("stringBrightness", s.stringBrightness, 0.0f, 2.0f);
-    visit("numberOpacity", s.numberOpacity, 0.0f, 1.0f);
-    visit("glow", s.glow, 0.0f, 2.0f);
 }
 } // namespace
 

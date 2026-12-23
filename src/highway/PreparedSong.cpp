@@ -167,6 +167,7 @@ void prepareNotes(PreparedTrack& out, const Track& track)
         PreparedNote note;
         note.startSec = source.timeSec;
         note.endSec = std::max(source.timeSec, ends[i]);
+        note.cut = note.endSec < source.timeSec + source.durationSec - 0.05;
         note.techniques = source.techniques;
         note.chordId = source.chordId;
         if (out.percussion)
@@ -189,10 +190,8 @@ void prepareNotes(PreparedTrack& out, const Track& track)
         auto& previous = previousOnString[static_cast<std::size_t>(note.stringIndex)];
         if (previous >= 0)
         {
-            auto& before = out.notes[static_cast<std::size_t>(previous)];
+            const auto& before = out.notes[static_cast<std::size_t>(previous)];
             note.continues = before.has(Technique::linkNext) && note.startSec - before.endSec < 0.05;
-            if (before.fret == note.fret)
-                before.roomSec = note.roomSec = note.startSec - before.startSec;
         }
         previous = static_cast<int>(out.notes.size());
         out.notes.push_back(note);
@@ -216,6 +215,31 @@ bool sameShape(const PreparedTrack& track, const Onset& a, const Onset& b)
             return false;
     }
     return true;
+}
+
+// The time most strings of a chord are held for. Strings that are held for a different time
+// or do something of their own keep a trail to themselves.
+void prepareHold(PreparedTrack& out, Onset& onset)
+{
+    constexpr double kSameSec = 0.12;
+    constexpr auto kOwnMotion = Technique::slide | Technique::bend | Technique::vibrato | Technique::tremoloPicking
+        | Technique::trill | Technique::linkNext;
+    const auto first = out.notes.begin() + onset.firstNote;
+    const auto last = first + onset.noteCount;
+    auto mostVotes = 0;
+    for (auto note = first; note != last; ++note)
+    {
+        const auto votes = static_cast<int>(std::count_if(first, last, [&](const PreparedNote& other)
+                                                          { return std::abs(other.endSec - note->endSec) <= kSameSec; }));
+        if (votes > mostVotes || (votes == mostVotes && note->endSec > onset.holdEndSec))
+        {
+            mostVotes = votes;
+            onset.holdEndSec = note->endSec;
+        }
+    }
+    for (auto note = first; note != last; ++note)
+        note->ownTrail = (note->techniques & kOwnMotion) != 0 || note->slideTo >= 0
+            || (!note->cut && std::abs(note->endSec - onset.holdEndSec) > kSameSec);
 }
 
 void prepareOnsets(PreparedTrack& out, const Track& track)
@@ -245,6 +269,8 @@ void prepareOnsets(PreparedTrack& out, const Track& track)
         }
 
         onset.chord = onset.noteCount > 1 && !out.percussion;
+        if (onset.chord)
+            prepareHold(out, onset);
         if (onset.chord && !onset.muted)
         {
             const auto* before = lastChord >= 0 ? &out.onsets[static_cast<std::size_t>(lastChord)] : nullptr;
@@ -257,7 +283,6 @@ void prepareOnsets(PreparedTrack& out, const Track& track)
         else if (!onset.chord)
         {
             lastChord = -1;
-            onset.echo = !out.onsets.empty() && out.onsets.back().noteCount == 1 && sameShape(out, out.onsets.back(), onset);
         }
 
         if (onset.palmMuted)

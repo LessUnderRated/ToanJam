@@ -10,8 +10,9 @@ namespace toanjam::highway
 class SceneLayout
 {
 public:
-    static constexpr float kLength = 42.0f; // from the strings to the horizon
+    static constexpr float kLength = 35.0f; // from the strings to the horizon
     static constexpr float kNearZ = -3.2f;  // the floor runs on a little towards the player
+    static constexpr float kStringSpacing = 0.485f;
 
     SceneLayout(int stringCount, int fretCount, const HighwaySettings& settings);
 
@@ -24,21 +25,19 @@ public:
     float towardsBridge() const { return direction_; } // sign of x for rising pitch
 
     float stringY(int stringIndex) const;
-    float stringSpacing() const { return spacing_; }
-    float bottomY() const { return kLowestRow - spacing_ * 0.75f; }
+    float bottomY() const { return kLowestRow - 0.16f; } // of the fretboard that stands at the strings
     float topY() const;
 
     float timeZ(double secondsAhead) const { return static_cast<float>(secondsAhead) * unitsPerSecond_; }
     double secondsAhead(float z) const { return z / unitsPerSecond_; }
 
 private:
-    static constexpr float kLowestRow = 0.95f;
+    static constexpr float kLowestRow = 0.675f;
 
     int stringCount_;
     int fretCount_;
     bool lowAtBottom_;
     float direction_;
-    float spacing_;
     float unitsPerSecond_;
 };
 

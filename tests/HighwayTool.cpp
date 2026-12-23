@@ -2,6 +2,7 @@
 
 #include <iostream>
 
+#include "HighwayAudit.h"
 #include "HighwayDemoSong.h"
 #include "highway/HighwayCapture.h"
 #include "ingest/CdlcLoader.h"
@@ -75,6 +76,25 @@ int benchmark(HighwayCapture& capture, HighwayCapture::Moment moment, int width,
     report("GPU wait", gpu);
     return 0;
 }
+
+// Checks every track of a song from start to end, and its busiest ten seconds in detail.
+int audit(const Song& song, const HighwaySettings& settings, int width, int height)
+{
+    constexpr double kBusySec = 10.0;
+    for (std::size_t i = 0; i < song.tracks.size(); ++i)
+    {
+        const auto prepared = highway::prepareSong(song, i);
+        const auto busy = densestMoment(prepared->track, kBusySec);
+        const auto all = auditHighway(*prepared, settings, width, height, 0.0, song.durationSec(), 0.25);
+        const auto dense = auditHighway(*prepared, settings, width, height, busy, busy + kBusySec, 0.02);
+        for (const auto& [name, result] : { std::pair { "whole", &all }, std::pair { "busiest", &dense } })
+            std::cout << "track " << i << " " << name << ": touched " << result->touched << " of " << result->numbers
+                      << ", next hidden " << result->nextHidden << ", shown within 2 s " << result->percentShown()
+                      << "%, smallest next " << juce::String(result->smallestNextPx, 1) << " px" << std::endl;
+        std::cout << "  busiest ten seconds start at " << busy << std::endl;
+    }
+    return 0;
+}
 } // namespace
 
 int runHighwayTool(const juce::StringArray& arguments)
@@ -91,8 +111,11 @@ int runHighwayTool(const juce::StringArray& arguments)
 
     HighwaySettings settings;
     settings.visibleSeconds = option(arguments, "seconds", juce::String(settings.visibleSeconds)).getFloatValue();
-    settings.glow = option(arguments, "glow", "1").getFloatValue();
-    settings.numberOpacity = option(arguments, "numbers", "1").getFloatValue();
+    settings.cameraHeight = arguments.contains("high") ? HighwayCameraHeight::high : HighwayCameraHeight::low;
+    settings.revealSeconds = option(arguments, "reveal", juce::String(settings.revealSeconds)).getFloatValue();
+    settings.gridBrightness = option(arguments, "grid", "1").getFloatValue();
+    settings.stringBrightness = option(arguments, "strings", "1").getFloatValue();
+    settings.glow = arguments.contains("glow") ? HighwayGlow::soft : HighwayGlow::none;
     settings.look = arguments.contains("lane") ? HighwayLook::lane : HighwayLook::stage;
     settings.camera = arguments.contains("follow") ? HighwayCamera::followHand : HighwayCamera::still;
     settings.leftHanded = arguments.contains("left");
@@ -119,6 +142,9 @@ int runHighwayTool(const juce::StringArray& arguments)
     const auto width = size.upToFirstOccurrenceOf("x", false, false).getIntValue();
     const auto height = size.fromFirstOccurrenceOf("x", false, false).getIntValue();
     const auto trackIndex = option(arguments, "track", "0").getIntValue();
+
+    if (arguments.contains("audit"))
+        return audit(*song, settings, width, height);
 
     HighwayCapture capture;
     if (!capture.isReady())

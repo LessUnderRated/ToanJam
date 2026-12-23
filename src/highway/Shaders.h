@@ -1,7 +1,7 @@
 #pragma once
 
 // GLSL 1.50 for the highway. Everything is drawn in linear light into a floating point
-// target; what is brighter than the screen can show spreads as bloom.
+// target and turned into screen colours in one last step.
 namespace toanjam::highway::shaders
 {
 
@@ -66,8 +66,8 @@ in vec4 colour;
 in float glow;
 out vec3 world;
 out vec3 facing;
-out vec4 tint;
-out float shine;
+flat out vec4 tint; // interpolating would make opaque tiles let a trace of light through
+flat out float shine;
 uniform mat4 matrix;
 void main()
 {
@@ -82,8 +82,8 @@ void main()
 inline constexpr const char* kSolidFragment = R"(
 in vec3 world;
 in vec3 facing;
-in vec4 tint;
-in float shine;
+flat in vec4 tint;
+flat in float shine;
 out vec4 result;
 uniform vec3 eye;
 uniform vec2 fog;
@@ -92,14 +92,13 @@ void main()
     vec3 n = normalize(facing);
     vec3 v = normalize(eye - world);
     vec3 l = normalize(vec3(-0.30, 0.90, -0.36));
-    float key = max(dot(n, l), 0.0);
-    float sky = 0.5 + 0.5 * n.y;
-    float gloss = pow(max(dot(n, normalize(l + v)), 0.0), 42.0);
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    vec3 c = tint.rgb * (0.10 + 0.78 * key + 0.20 * sky + 0.55 * rim + shine) + vec3(0.30) * gloss;
+    // The face towards the player comes out at very nearly the colour itself, so that the
+    // contrast with the number on it is the one the palette was chosen for.
+    float light = 0.30 + 0.88 * max(dot(n, l), 0.0) + 0.22 * (0.5 + 0.5 * n.y);
+    float gloss = pow(max(dot(n, normalize(l + v)), 0.0), 60.0);
     float clear = 1.0 - smoothstep(fog.x, fog.y, world.z);
     float a = tint.a * clear * clear;
-    result = vec4(c * a, a);
+    result = vec4((tint.rgb * (light + shine) + vec3(0.10) * gloss) * a, a);
 }
 )";
 
@@ -138,7 +137,6 @@ void main()
     float p = kind.y;
     vec3 c = tint.rgb;
     float a = tint.a;
-    float cover = 1.0;
     float across = abs(uv.x);
     float r = length(uv);
     float clear = 1.0 - smoothstep(fog.x, fog.y, ahead);
@@ -162,7 +160,8 @@ void main()
     }
     else if (shape == 3)
     {
-        a *= 1.0 - smoothstep(0.0, kind.z, abs(r - p));
+        float w = fwidth(r);
+        a *= 1.0 - smoothstep(kind.z - w, kind.z + 0.5 * w, abs(r - p));
     }
     else if (shape == 4)
     {
@@ -174,7 +173,7 @@ void main()
         float w = max(0.02, 0.75 * fwidth(field));
         float ink = smoothstep(0.5 - w, 0.5 + w, field);
         float edge = 0.5 - 0.36 * p;
-        cover = max(ink, p > 0.0 ? 0.9 * smoothstep(edge - w - 0.06, edge + w, field) : 0.0);
+        float cover = max(ink, p > 0.0 ? 0.9 * smoothstep(edge - w - 0.06, edge + w, field) : 0.0);
         c *= ink;
         result = vec4(c * a, a * cover * (1.0 - kind.w));
         return;
@@ -198,61 +197,16 @@ void main()
 }
 )";
 
-inline constexpr const char* kBloomDownFragment = R"(
-in vec2 uv;
-out vec4 result;
-uniform sampler2D source;
-uniform vec2 texel;
-uniform float threshold; // above zero on the first step only
-vec3 take(vec2 offset)
-{
-    vec3 c = texture(source, uv + offset * texel).rgb;
-    float peak = max(c.r, max(c.g, c.b));
-    return c * max(0.0, peak - threshold) / max(peak, 0.0001);
-}
-void main()
-{
-    vec3 c = take(vec2(0.0)) * 0.25;
-    c += (take(vec2(-1.0, -1.0)) + take(vec2(1.0, -1.0)) + take(vec2(-1.0, 1.0)) + take(vec2(1.0, 1.0))) * 0.125;
-    c += (take(vec2(-2.0, 0.0)) + take(vec2(2.0, 0.0)) + take(vec2(0.0, -2.0)) + take(vec2(0.0, 2.0))) * 0.0625;
-    result = vec4(min(c, vec3(40.0)), 1.0);
-}
-)";
-
-inline constexpr const char* kBloomUpFragment = R"(
-in vec2 uv;
-out vec4 result;
-uniform sampler2D source;
-uniform vec2 texel;
-void main()
-{
-    vec3 c = texture(source, uv).rgb * 0.25;
-    for (int i = 0; i < 4; ++i)
-    {
-        vec2 side = i < 2 ? vec2(float(i * 2 - 1), 0.0) : vec2(0.0, float(i * 2 - 5));
-        c += texture(source, uv + side * texel).rgb * 0.125;
-        c += texture(source, uv + vec2(side.x - side.y, side.x + side.y) * texel).rgb * 0.0625;
-    }
-    result = vec4(c, 1.0);
-}
-)";
-
 inline constexpr const char* kCompositeFragment = R"(
 in vec2 uv;
 out vec4 result;
 uniform sampler2D source;
-uniform sampler2D bloom;
-uniform float bloomAmount;
 void main()
 {
-    vec3 c = texture(source, uv).rgb + texture(bloom, uv).rgb * bloomAmount;
-    vec2 q = uv - 0.5;
-    c *= 1.0 - 0.55 * dot(q, q);
-
-    // Roll the brightest values off towards white and keep the hue of the rest.
-    float peak = max(max(c.r, max(c.g, c.b)), 0.0001);
-    float shown = peak < 0.7 ? peak : 0.7 + 0.3 * (1.0 - exp(-(peak - 0.7) / 0.3));
-    c = mix(c * shown / peak, vec3(shown), 0.65 * smoothstep(1.0, 7.0, peak));
+    vec3 c = texture(source, uv).rgb;
+    float peak = max(c.r, max(c.g, c.b)); // only light that adds up goes past 1; keep its hue
+    if (peak > 0.95)
+        c *= (0.95 + 0.05 * (1.0 - exp(-(peak - 0.95) / 0.05))) / peak;
 
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));

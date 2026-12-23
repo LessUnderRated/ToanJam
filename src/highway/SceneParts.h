@@ -11,16 +11,7 @@ namespace toanjam::highway
 {
 
 constexpr double kGlideSec = 0.22; // for the lit frets to move over to a new hand position
-constexpr double kPassSec = 0.10;  // for a note to fade once it has stopped
-
-// Size and place of a note's block or frame.
-struct NoteBox
-{
-    Vec3 centre;
-    float halfWidth = 0.0f;
-    float halfHeight = 0.0f;
-    float halfDepth = 0.0f;
-};
+constexpr Vec3 kRight { 1.0f, 0.0f, 0.0f };
 
 struct SceneContext
 {
@@ -35,12 +26,19 @@ struct SceneContext
     double now() const { return frame.playheadSec; }
     double horizonSec() const { return now() + layout.secondsAhead(SceneLayout::kLength); }
     float zAt(double timeSec) const { return layout.timeZ(timeSec - now()); }
+    // Time left for the player, which is longer than song time when playing slowly.
+    float secondsUntil(double timeSec) const
+    {
+        return static_cast<float>((timeSec - now()) / std::max(0.1, frame.playbackRate));
+    }
+    bool softGlow() const { return settings.glow == HighwayGlow::soft; }
 
     const Onset& onsetOf(const PreparedNote& note) const { return track.onsets[static_cast<std::size_t>(note.onset)]; }
     const PreparedNote& noteOf(const Onset& onset, int index) const
     {
         return track.notes[static_cast<std::size_t>(onset.firstNote + index)];
     }
+    std::vector<Onset>::const_iterator nextOnset() const; // the first one still to come
     Ink noteInk(const PreparedNote& note) const { return stringInk(note.slot, settings.colourBlindPalette); }
     float noteY(const PreparedNote& note) const { return layout.stringY(note.stringIndex); }
 
@@ -49,38 +47,23 @@ struct SceneContext
     // The same for wherever the hand is at this time; it glides over to a new position just
     // in time for the first note there.
     std::pair<float, float> laneAt(double timeSec) const;
+    // Outer edges of a chord: the hand, and any note that reaches past it.
+    std::pair<float, float> chordEdges(const Onset& onset) const;
     // Height a string gains when it is bent by one semitone: thin strings are pushed towards
     // the thick ones, thick ones pulled the other way.
     float pushPerSemitone(int stringIndex) const;
     // Where a note is while it sounds, or waits to: middle of the hand for an open string.
     Vec3 soundingPoint(const PreparedNote& note, double timeSec) const;
-    // Coming notes sit at their time, sounding ones stay on the string.
-    NoteBox boxOf(const PreparedNote& note) const;
-    // Chords stop glowing early, so that they do not hide what comes next.
-    double glowEndSec(const PreparedNote& note) const;
-    // Opacity of a note: quieter while far off, gone soon after it was played.
-    float presence(const PreparedNote& note) const;
 };
 
-// Chords that only repeat a shape or are struck dead are drawn as a low bar without notes.
+// A chord that only repeats a shape, or is struck dead, comes as a low bar without tiles.
 inline bool isBar(const Onset& onset) { return onset.chord && (onset.repeat || onset.muted); }
 
-// Outer edges of a chord's frame: the hand, and any note that reaches past it.
-std::pair<float, float> chordEdges(const SceneContext& context, const Onset& onset);
-
-// How things fade with the time until they are played.
+// Far things are a little quieter.
 inline float nearness(double secondsAhead)
 {
-    return 1.0f - 0.7f * smoothstep(0.7f, 2.9f, static_cast<float>(secondsAhead));
+    return 1.0f - 0.15f * smoothstep(1.5f, 4.0f, static_cast<float>(secondsAhead));
 }
-
-void drawFloor(const SceneContext& context, FlatPainter& floor);
-void drawRails(const SceneContext& context, FlatPainter& world); // measure numbers, section names
-void drawGhostNotes(const SceneContext& context, const PreparedTrack& ghost, Mesh<SolidVertex>& solids);
-void drawNotes(const SceneContext& context, Mesh<SolidVertex>& solids, FlatPainter& world);
-void drawFretboard(const SceneContext& context, Mesh<SolidVertex>& solids, FlatPainter& world);
-void drawHits(const SceneContext& context, FlatPainter& world);
-void drawOverlay(const SceneContext& context, FlatPainter& overlay);
 
 // Rectangle in the picture. 1 is half the height of the picture in both directions.
 struct ScreenBox
@@ -91,29 +74,69 @@ struct ScreenBox
     float gapTo(const ScreenBox& other) const;
 };
 
-// Text that belongs to a note. Nearest first, whatever would touch something nearer is hidden.
-struct Label
-{
-    enum class Kind { fret, mark, name };
+ScreenBox screenBoxOf(const SceneContext& context, std::initializer_list<Vec3> points);
+// A line of text from its origin, as FlatPainter::text places it.
+ScreenBox screenBoxOf(const SceneContext& context, Vec3 origin, Vec3 up, float width, float height, Align align);
 
-    Kind kind = Kind::mark;
-    double timeSec = 0.0;
-    juce::String text;
-    Vec3 origin; // on the baseline
-    Vec3 up;
-    float height = 0.0f;
-    Align align = Align::centre;
-    Ink ink;
-    float alpha = 1.0f;
-    ScreenBox box {};
+// A coming note, leaning back so that its face looks at the player. From afar it is a thin
+// dash that opens a set time before it is played.
+struct Tile
+{
+    static constexpr float kLean = 0.35f;
+    static constexpr float kOpeningSec = 0.35f;
+
+    const PreparedNote* note = nullptr;
+    Vec3 centre;
+    float halfWidth = 0.0f;
+    float halfHeight = 0.0f;
+    float halfDepth = 0.0f;
+    float open = 1.0f; // 0 = dash, 1 = full tile
+    bool bar = false;  // an open string: a thin bar across the hand, without a number
+    ScreenBox screen {};
+
+    static Vec3 up() { return { 0.0f, std::cos(kLean), std::sin(kLean) }; }
+    static Vec3 front() { return { 0.0f, std::sin(kLean), -std::cos(kLean) }; }
 };
 
-std::vector<Label> placeLabels(const SceneContext& context, TextAtlas& atlas);
-ScreenBox screenBoxOf(const SceneContext& context, const NoteBox& note);
-void drawLabels(const std::vector<Label>& labels, FlatPainter& painter);
+// Everything to come within sight, the next one first.
+std::vector<Tile> collectTiles(const SceneContext& context);
+
+// Symbols for how a string is sounded, left of the number, and how the note is shaped, right of it.
+juce::String attackText(const PreparedNote& note);
+juce::String shapeText(const PreparedNote& note);
+
+// What is written on a tile. A tile that a nearer one reaches into keeps its number to
+// itself until it is clear.
+struct TileText
+{
+    const Tile* tile = nullptr;
+    juce::String text;
+    bool symbol = false; // a technique next to the number
+    Vec3 origin;
+    float height = 0.0f;
+    ScreenBox screen {};
+    float alpha = 1.0f;
+};
+
+std::vector<TileText> placeNumbers(const SceneContext& context, const std::vector<Tile>& tiles, TextAtlas& atlas);
+
+void drawFloor(const SceneContext& context, FlatPainter& board);
+void drawRails(const SceneContext& context, FlatPainter& board); // measure numbers, section names
+void drawGhostNotes(const SceneContext& context, const PreparedTrack& ghost, FlatPainter& board);
+void drawChords(const SceneContext& context, FlatPainter& board); // frames, bars, and strips to hold
+void drawTrails(const SceneContext& context, FlatPainter& board);
+void drawFretboard(const SceneContext& context, FlatPainter& board);
+void drawHits(const SceneContext& context, FlatPainter& board);
+// Chord names, bends and the like. They give way to tiles.
+void drawSigns(const SceneContext& context, const std::vector<Tile>& tiles, TextAtlas& atlas, FlatPainter& board);
+
+void drawTiles(const SceneContext& context, const std::vector<Tile>& tiles, Mesh<SolidVertex>& solids);
+void drawNumbers(const SceneContext& context, const std::vector<TileText>& texts, FlatPainter& numbers);
 
 // The fixed row of fret numbers under the strings. The frets of the next event light up.
-void drawFretRow(const SceneContext& context, FlatPainter& painter);
-float fretRowTop(const SceneContext& context); // in the picture; nothing else may reach below it
+void drawFretRow(const SceneContext& context, FlatPainter& numbers);
+float fretRowTop(const SceneContext& context); // in the picture
+
+void drawOverlay(const SceneContext& context, FlatPainter& overlay);
 
 } // namespace toanjam::highway

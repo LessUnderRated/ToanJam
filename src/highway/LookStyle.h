@@ -10,27 +10,29 @@ namespace toanjam::highway
 // scales height and back together, so the picture keeps its composition.
 struct CameraPose
 {
-    float height = 8.0f;
-    float back = 8.7f;
-    float pitch = 0.445f; // radians downwards
-    float followShare = 0.55f;     // how much of the hand's movement a following camera makes
-    float followHalfWidth = 8.0f;  // least stretch of neck to either side while following
-    float followDistance = 0.95f;  // closest it goes
+    float height = 0.0f;
+    float back = 0.0f;
+    float pitch = 0.0f; // radians downwards
+    float tanHalfFov = 0.0f; // from the middle to the top of the picture
+    float followShare = 0.0f;     // how much of the hand's movement a following camera makes
+    float followHalfWidth = 0.0f; // least stretch of neck to either side while following
+    float followDistance = 0.0f;  // closest it goes
 };
 
-// Everything that differs between the looks, apart from how a note is built.
+// Everything that differs between the looks, apart from how a tile is built.
 struct LookStyle
 {
-    CameraPose pose;
-    bool openFrames = false; // notes are frames with their number inside, not solid blocks
-    Ink sky;                 // behind everything
-    Ink skyGlow;             // around the vanishing point
+    CameraPose low;
+    CameraPose high;
+    bool darkTiles = false; // dark in a coloured frame, not solid in the string colour
+    Ink sky;                // behind everything
+    Ink skyGlow;            // around the vanishing point
     float stars = 0.0f;
     Ink grid;
-    Ink lane;     // light added to the frets under the hand
-    Ink laneEdge;
+    Ink lane; // the frets under the hand
 };
 
 const LookStyle& styleOf(HighwayLook look);
+const CameraPose& poseFor(const HighwaySettings& settings);
 
 } // namespace toanjam::highway

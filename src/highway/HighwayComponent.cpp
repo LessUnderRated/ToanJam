@@ -137,9 +137,10 @@ void HighwayComponent::renderOpenGL()
     frame.width = juce::jmax(1, juce::roundToInt(scale * getWidth()));
     frame.height = juce::jmax(1, juce::roundToInt(scale * getHeight()));
     frame.loop = transport_.getLoopRegion();
+    frame.playbackRate = transport_.getPlaybackRate();
     frame.countInBeats = transport_.getCountInBeatsRemaining();
     frame.playheadSec = clock_.advance(now, transport_.getPositionSec(),
-                                       transport_.isPlaying() && frame.countInBeats == 0, transport_.getPlaybackRate());
+                                       transport_.isPlaying() && frame.countInBeats == 0, frame.playbackRate);
 
     const auto& track = shared.song->track;
     const highway::SceneLayout layout(track.stringCount, track.fretCount, shared.settings);
@@ -152,7 +153,7 @@ void HighwayComponent::renderOpenGL()
     lastFrameSec_ = now;
 
     scene_->build(*shared.song, shared.settings, frame);
-    pipeline_.draw(*scene_, frame, shared.settings.glow);
+    pipeline_.draw(*scene_, frame);
 }
 
 } // namespace toanjam

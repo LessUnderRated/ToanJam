@@ -31,6 +31,7 @@ private:
         juce::String label; // empty when the control draws its own
         std::unique_ptr<juce::Component> control;
         std::function<void()> refresh; // shows the current setting
+        std::function<juce::String()> value; // written to the right of a slider
         bool startsGroup = false;
         juce::Rectangle<int> bounds;
     };

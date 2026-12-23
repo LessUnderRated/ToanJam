@@ -28,10 +28,11 @@ struct PreparedNote
     int firstBendMark = 0; // into PreparedTrack::bendMarks
     int bendMarkCount = 0;
     float maxBend = 0.0f;    // semitones, 0 when unknown
-    double roomSec = 1.0e9;  // to the nearest other note on this string and fret
     int chordId = -1;
     int onset = 0; // into PreparedTrack::onsets
     bool continues = false; // rings on from the previous note, not picked again
+    bool cut = false;       // ends early because the string is struck again
+    bool ownTrail = true;   // false when its chord shows how long to hold it
 
     bool has(Technique technique) const { return hasTechnique(techniques, technique); }
 };
@@ -40,13 +41,13 @@ struct PreparedNote
 struct Onset
 {
     double timeSec = 0.0;
+    double holdEndSec = 0.0; // how long the chord as a whole is held
     int firstNote = 0;
     int noteCount = 0;
     int laneFret = 1; // hand position at this moment
     int laneWidth = 4;
     bool chord = false;
     bool repeat = false;    // same shape as the chord just before it
-    bool echo = false;      // same single note as the one just before it
     bool muted = false;     // every note dead
     bool palmMuted = false; // every note palm muted
     bool palmMuteTag = false; // first of a palm muted run

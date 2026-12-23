@@ -2,6 +2,7 @@
 
 #include <random>
 
+#include "HighwayAudit.h"
 #include "HighwayDemoSong.h"
 #include "app/Theme.h"
 #include "highway/Camera.h"
@@ -31,6 +32,7 @@ public:
         testClock();
         testCamera();
         testStillPictures();
+        testNumbers();
         testSettings();
     }
 
@@ -235,19 +237,20 @@ private:
 
         const auto demo = makeHighwayDemoSong();
         for (const auto look : { HighwayLook::stage, HighwayLook::lane })
-            for (const auto leftHanded : { false, true })
+            for (const auto height : { HighwayCameraHeight::low, HighwayCameraHeight::high })
                 for (std::size_t index = 0; index < demo.tracks.size(); ++index)
                 {
                     HighwaySettings settings;
                     settings.look = look;
-                    settings.leftHanded = leftHanded;
+                    settings.cameraHeight = height;
+                    settings.leftHanded = index % 2 == 1;
                     const auto track = prepareTrack(demo.tracks[index]);
                     const SceneLayout layout(track.stringCount, track.fretCount, settings);
                     for (const auto size : { juce::Point<int>(860, 400), juce::Point<int>(1280, 500), juce::Point<int>(2200, 900),
                                              juce::Point<int>(600, 700) })
                     {
-                        beginTest("still camera, look " + juce::String(static_cast<int>(look)) + ", track " + juce::String(index)
-                                  + ", " + size.toString());
+                        beginTest("still camera, look " + juce::String(static_cast<int>(look)) + ", height "
+                                  + juce::String(static_cast<int>(height)) + ", track " + juce::String(index) + ", " + size.toString());
                         checkStill(track, layout, settings, size);
                     }
                 }
@@ -263,7 +266,7 @@ private:
             expect(view.centreX == first.centreX && view.distance == first.distance);
         }
 
-        const Camera camera(first, styleOf(settings.look).pose, aspect, static_cast<float>(size.y));
+        const Camera camera(first, poseFor(settings), aspect, static_cast<float>(size.y));
         const auto inside = [&](Vec3 point)
         {
             const auto p = camera.project(point);
@@ -273,7 +276,7 @@ private:
             for (const auto fret : { played.fret, played.slideTo })
                 if (fret > 0)
                     for (const auto side : { -0.5f, 0.5f })
-                        for (const auto z : { 0.0f, SceneLayout::kLength })
+                        for (const auto z : { 0.0f, SceneLayout::kLength * 0.9f }) // beyond that they have not appeared yet
                             inside({ layout.fretX(static_cast<float>(fret)) + side * layout.cellWidth(fret),
                                      layout.stringY(played.stringIndex) + 0.2f, z });
         inside({ camera.eye().x, 0.05f, -0.12f }); // the row of fret numbers
@@ -301,25 +304,119 @@ private:
                     expect(capture.render({ time, { 5.0, 9.0, true }, 3 }, 320, 180, settings).isValid());
             }
 
-        beginTest("strings and fret lines stay on the same pixels while playing");
-        capture.setSong(demo, 0);
-        const auto quiet = [](const juce::Image& image, int x) // a column of pixels across the strings
-        {
-            std::vector<juce::uint32> column;
-            for (int y = image.getHeight() / 2; y < image.getHeight() * 9 / 10; ++y)
-                column.push_back(image.getPixelAt(x, y).getARGB());
-            return column;
-        };
-        // Beyond the highest note nothing passes behind the fretboard at these moments.
-        const auto before = capture.render({ 0.0 }, 1280, 500, {});
-        for (const auto time : { 11.95, 19.98, 27.95, 35.95 })
-        {
-            const auto now = capture.render({ time }, 1280, 500, {});
-            int same = 0;
-            for (const auto x : { 1240, 1255, 1270 })
-                same += quiet(before, x) == quiet(now, x) ? 1 : 0;
-            expectEquals(same, 3, "at " + juce::String(time));
-        }
+        beginTest("a still picture does not move by a single pixel across big jumps of the hand");
+        Song jumps;
+        jumps.tempoMap = { { 0.0, 120.0 } };
+        jumps.tracks = { guitar({ note(2.0, 0.2, 0, 1), note(20.0, 0.2, 5, 22), note(40.0, 0.2, 0, 1), note(60.0, 0.2, 5, 22) }) };
+        capture.setSong(jumps, 0);
+        HighwaySettings lane; // the look without twinkling stars
+        lane.look = HighwayLook::lane;
+        const auto low = capture.render({ 10.05 }, 1280, 500, lane);
+        const auto high = capture.render({ 30.05 }, 1280, 500, lane);
+        const auto lowAgain = capture.render({ 50.05 }, 1280, 500, lane);
+        // Only the measure numbers beside the far end of the board differ.
+        expectEquals(differences(low, lowAgain, { 90, 250, 1190, 250 }), 0, "same hand position, same picture");
+        expect(differences(low, high, { 0, 280, 75, 170 }) == 0, "the strings behind the nut stay put wherever the hand is");
+        expect(differences(low, high, low.getBounds()) > 1000, "the lit frets do move");
+    }
+
+    // Pixels that differ by more than rounding.
+    static int differences(const juce::Image& a, const juce::Image& b, juce::Rectangle<int> area)
+    {
+        constexpr int kRounding = 2; // of 255
+        int count = 0;
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+            {
+                const auto p = a.getPixelAt(x, y);
+                const auto q = b.getPixelAt(x, y);
+                count += std::max({ std::abs(p.getRed() - q.getRed()), std::abs(p.getGreen() - q.getGreen()),
+                                    std::abs(p.getBlue() - q.getBlue()) }) > kRounding ? 1 : 0;
+            }
+        return count;
+    }
+
+    // Contrast ratio as WCAG defines it.
+    static double contrastIn(const juce::Image& image, juce::Rectangle<int> area)
+    {
+        const auto linear = [](float c) { return c <= 0.04045f ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+        auto darkest = 1.0, lightest = 0.0;
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+            {
+                const auto c = image.getPixelAt(x, y);
+                const auto light = 0.2126 * linear(c.getFloatRed()) + 0.7152 * linear(c.getFloatGreen())
+                                 + 0.0722 * linear(c.getFloatBlue());
+                darkest = std::min(darkest, light);
+                lightest = std::max(lightest, light);
+            }
+        return (lightest + 0.05) / (darkest + 0.05);
+    }
+
+    void testNumbers()
+    {
+        const auto dense = prepareSong(makeDenseHighwaySong(), 0);
+        const auto demo = prepareSong(makeHighwayDemoSong(), 0);
+        for (const auto look : { HighwayLook::stage, HighwayLook::lane })
+            for (const auto height : { HighwayCameraHeight::low, HighwayCameraHeight::high })
+                for (const auto size : { juce::Point<int>(860, 400), juce::Point<int>(1280, 500), juce::Point<int>(1900, 800) })
+                {
+                    beginTest("nothing touches a number, look " + juce::String(static_cast<int>(look)) + ", height "
+                              + juce::String(static_cast<int>(height)) + ", " + size.toString());
+                    HighwaySettings settings;
+                    settings.look = look;
+                    settings.cameraHeight = height;
+                    for (const auto* song : { dense.get(), demo.get() })
+                    {
+                        const auto from = song == demo.get() ? 2.0 : 30.0;
+                        const auto audit = auditHighway(*song, settings, size.x, size.y, from, from + 42.0, 0.1);
+                        expect(audit.numbers > 1000);
+                        expectEquals(audit.touched, 0);
+                        expectEquals(audit.nextHidden, 0);
+                        logMessage(juce::String(audit.percentShown()) + "% of the notes within 2 s show their number, the next at least "
+                                   + juce::String(audit.smallestNextPx, 1) + " px tall");
+                    }
+                }
+
+        HighwayCapture capture;
+        if (!capture.isReady())
+            return;
+        beginTest("numbers stand out on every string colour, and nothing shines through them");
+        for (const std::size_t track : { 0, 2, 4 })
+            for (const auto look : { HighwayLook::stage, HighwayLook::lane })
+                for (const auto colourBlind : { false, true })
+                {
+                    HighwaySettings settings;
+                    settings.look = look;
+                    settings.colourBlindPalette = colourBlind;
+                    settings.revealSeconds = 4.0f;
+                    settings.gridBrightness = settings.stringBrightness = 0.0f;
+                    auto bright = settings;
+                    bright.gridBrightness = bright.stringBrightness = 2.0f;
+                    bright.glow = HighwayGlow::soft;
+
+                    const auto source = makeHighwayDemoSong();
+                    const auto prepared = prepareSong(source, track);
+                    capture.setSong(source, track);
+                    int checked = 0;
+                    for (auto time = 4.02; time < 40.0; time += 1.43)
+                    {
+                        const auto dark = capture.render({ time }, 1900, 800, settings);
+                        const auto lit = capture.render({ time }, 1900, 800, bright);
+                        for (const auto area : numberAreas(*prepared, settings, 1900, 800, time))
+                        {
+                            if (area.getHeight() < 11)
+                                continue; // the strokes are thinner than a pixel
+                            ++checked;
+                            const auto where = "track " + juce::String(track) + ", look " + juce::String(static_cast<int>(look))
+                                             + (colourBlind ? ", colour-blind" : "") + ", " + juce::String(time) + " s, "
+                                             + area.toString();
+                            expect(contrastIn(lit, area) >= 4.5, "contrast " + juce::String(contrastIn(lit, area), 2) + ", " + where);
+                            expectEquals(differences(dark, lit, area), 0, where);
+                        }
+                    }
+                    expect(checked > 50);
+                }
     }
 
     void testSettings()
@@ -330,14 +427,15 @@ private:
         settings.camera = HighwayCamera::followHand;
         settings.leftHanded = true;
         settings.visibleSeconds = 2.5f;
-        settings.glow = 0.3f;
+        settings.cameraHeight = HighwayCameraHeight::high;
+        settings.glow = HighwayGlow::soft;
         const auto xml = settings.toValueTree().toXmlString();
         expect(HighwaySettings::fromValueTree(juce::ValueTree::fromXml(xml)) == settings);
         expect(HighwaySettings::fromValueTree({}) == HighwaySettings {});
         juce::ValueTree bad("Highway");
         bad.setProperty("visibleSeconds", 1.0e9, nullptr);
         bad.setProperty("look", 77, nullptr);
-        bad.setProperty("glow", "nan", nullptr);
+        bad.setProperty("gridBrightness", "nan", nullptr);
         const auto repaired = HighwaySettings::fromValueTree(bad);
         expectEquals(repaired.visibleSeconds, HighwaySettings::kMaxSeconds);
         expect(repaired.look == HighwayLook::lane);

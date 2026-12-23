@@ -98,8 +98,6 @@ bool GlPipeline::create()
     programs_[background] = link(shaders::kScreenVertex, shaders::kBackgroundFragment, {});
     programs_[solid] = link(shaders::kSolidVertex, shaders::kSolidFragment, { "position", "normal", "colour", "glow" });
     programs_[flat] = link(shaders::kFlatVertex, shaders::kFlatFragment, { "position", "texCoord", "colour", "shape" });
-    programs_[bloomDown] = link(shaders::kScreenVertex, shaders::kBloomDownFragment, {});
-    programs_[bloomUp] = link(shaders::kScreenVertex, shaders::kBloomUpFragment, {});
     programs_[composite] = link(shaders::kScreenVertex, shaders::kCompositeFragment, {});
 
     glGenBuffers(static_cast<GLsizei>(buffers_.size()), buffers_.data());
@@ -139,26 +137,22 @@ void GlPipeline::destroy()
 
 void GlPipeline::releaseTargets()
 {
-    glDeleteFramebuffers(1, &sceneFramebuffer_);
-    glDeleteRenderbuffers(1, &sceneColour_);
-    glDeleteRenderbuffers(1, &sceneDepth_);
-    const auto release = [](Target& target)
-    {
-        glDeleteFramebuffers(1, &target.framebuffer);
-        glDeleteTextures(1, &target.texture);
-        target = {};
-    };
-    release(resolved_);
-    for (auto& level : bloom_)
-        release(level);
-    sceneFramebuffer_ = sceneColour_ = sceneDepth_ = 0;
+    for (auto* framebuffer : { &sceneFramebuffer_, &smoothFramebuffer_ })
+        glDeleteFramebuffers(1, framebuffer);
+    for (auto* buffer : { &sceneColour_, &sceneDepth_ })
+        glDeleteRenderbuffers(1, buffer);
+    glDeleteTextures(1, &smoothColour_);
+    sceneFramebuffer_ = smoothFramebuffer_ = sceneColour_ = sceneDepth_ = smoothColour_ = 0;
+    width_ = height_ = 0;
 }
 
 void GlPipeline::resize(int width, int height)
 {
-    if (resolved_.width == width && resolved_.height == height)
+    if (width_ == width && height_ == height)
         return;
     releaseTargets();
+    width_ = width;
+    height_ = height;
 
     const auto storage = [&](GLuint& buffer, GLenum format, GLenum attachment)
     {
@@ -172,21 +166,13 @@ void GlPipeline::resize(int width, int height)
     storage(sceneColour_, GL_RGBA16F, GL_COLOR_ATTACHMENT0);
     storage(sceneDepth_, GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT);
 
-    const auto texture = [](Target& target, int w, int h)
-    {
-        target.width = juce::jmax(1, w);
-        target.height = juce::jmax(1, h);
-        glGenTextures(1, &target.texture);
-        glBindTexture(GL_TEXTURE_2D, target.texture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, target.width, target.height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
-        linearClamped();
-        glGenFramebuffers(1, &target.framebuffer);
-        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.texture, 0);
-    };
-    texture(resolved_, width, height);
-    for (std::size_t i = 0; i < bloom_.size(); ++i)
-        texture(bloom_[i], width >> (i + 1), height >> (i + 1));
+    glGenTextures(1, &smoothColour_);
+    glBindTexture(GL_TEXTURE_2D, smoothColour_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+    linearClamped();
+    glGenFramebuffers(1, &smoothFramebuffer_);
+    glBindFramebuffer(GL_FRAMEBUFFER, smoothFramebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, smoothColour_, 0);
 }
 
 void GlPipeline::uploadAtlas(const TextAtlas& atlas)
@@ -231,11 +217,12 @@ void GlPipeline::drawScreen()
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float glow)
+void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame)
 {
     GLint destination = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &destination);
     resize(frame.width, frame.height);
+    const auto aspect = static_cast<float>(frame.width) / static_cast<float>(frame.height);
 
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFramebuffer_);
     glViewport(0, 0, frame.width, frame.height);
@@ -248,9 +235,9 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float 
     glClear(GL_DEPTH_BUFFER_BIT);
 
     use(background);
-    glUniform1f(uniform("aspect"), static_cast<float>(frame.width) / static_cast<float>(frame.height));
-    glUniform1f(uniform("shift"), scene.camera().eye().x);
     const auto& style = scene.style();
+    glUniform1f(uniform("aspect"), aspect);
+    glUniform1f(uniform("shift"), scene.camera().eye().x);
     glUniform3f(uniform("sky"), style.sky.r, style.sky.g, style.sky.b);
     glUniform3f(uniform("skyGlow"), style.skyGlow.r, style.skyGlow.g, style.skyGlow.b);
     glUniform1f(uniform("starlight"), style.stars);
@@ -259,37 +246,32 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float 
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // colours arrive multiplied by their alpha
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-
     const auto* matrix = scene.camera().matrix().data();
-    const auto fogStart = SceneLayout::kLength * 0.5f;
-    const auto fogEnd = SceneLayout::kLength * 0.99f;
+    const auto placeInWorld = [&]
+    {
+        glUniformMatrix4fv(uniform("matrix"), 1, GL_FALSE, matrix);
+        glUniform2f(uniform("fog"), SceneLayout::kLength * 0.72f, SceneLayout::kLength * 0.995f);
+    };
     glActiveTexture(GL_TEXTURE0);
     uploadAtlas(scene.atlas());
 
     use(flat);
     glUniform1i(uniform("atlas"), 0);
-    glUniformMatrix4fv(uniform("matrix"), 1, GL_FALSE, matrix);
-    glUniform2f(uniform("fog"), fogStart, fogEnd);
-    glDepthMask(GL_FALSE);
-    drawFlat(scene.floor());
+    placeInWorld();
+    drawFlat(scene.board());
 
+    // Tiles go over all of the board, and only hide each other.
     use(solid);
-    glUniformMatrix4fv(uniform("matrix"), 1, GL_FALSE, matrix);
-    glUniform2f(uniform("fog"), fogStart, fogEnd);
+    placeInWorld();
     const auto eye = scene.camera().eye();
     glUniform3f(uniform("eye"), eye.x, eye.y, eye.z);
-    glDepthMask(GL_TRUE);
-    drawSolid(scene.solids());
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    drawSolid(scene.tiles());
+    glDisable(GL_DEPTH_TEST);
 
     use(flat);
-    glDepthMask(GL_FALSE);
-    drawFlat(scene.world());
-
-    glDisable(GL_DEPTH_TEST);
-    drawFlat(scene.labels());
-    const auto aspect = static_cast<float>(frame.width) / static_cast<float>(frame.height);
+    drawFlat(scene.numbers());
     const float overlay[] = { 2.0f / aspect, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f,
                               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
     glUniformMatrix4fv(uniform("matrix"), 1, GL_FALSE, overlay);
@@ -297,54 +279,18 @@ void GlPipeline::draw(const HighwayScene& scene, const FrameState& frame, float 
     glDisable(GL_BLEND);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, sceneFramebuffer_);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolved_.framebuffer);
-    glBlitFramebuffer(0, 0, frame.width, frame.height, 0, 0, frame.width, frame.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    drawBloom();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, smoothFramebuffer_);
+    glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(destination));
-    glViewport(0, 0, frame.width, frame.height);
     use(composite);
     glUniform1i(uniform("source"), 0);
-    glUniform1i(uniform("bloom"), 1);
-    glUniform1f(uniform("bloomAmount"), glow * 0.55f);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, bloom_[0].texture);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, resolved_.texture);
+    glBindTexture(GL_TEXTURE_2D, smoothColour_);
     drawScreen();
 
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindVertexArray(0);
     glUseProgram(0);
-}
-
-// Shrinks the bright parts step by step, then adds the steps up again from the smallest.
-void GlPipeline::drawBloom()
-{
-    const auto pass = [this](const Target& from, const Target& to)
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, to.framebuffer);
-        glViewport(0, 0, to.width, to.height);
-        glBindTexture(GL_TEXTURE_2D, from.texture);
-        glUniform2f(uniform("texel"), 1.0f / static_cast<float>(from.width), 1.0f / static_cast<float>(from.height));
-        drawScreen();
-    };
-
-    use(bloomDown);
-    glUniform1i(uniform("source"), 0);
-    for (std::size_t i = 0; i < bloom_.size(); ++i)
-    {
-        glUniform1f(uniform("threshold"), i == 0 ? 0.9f : 0.0f);
-        pass(i == 0 ? resolved_ : bloom_[i - 1], bloom_[i]);
-    }
-
-    use(bloomUp);
-    glUniform1i(uniform("source"), 0);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
-    for (auto i = bloom_.size() - 1; i > 0; --i)
-        pass(bloom_[i], bloom_[i - 1]);
-    glDisable(GL_BLEND);
 }
 
 } // namespace toanjam::highway

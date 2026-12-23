@@ -5,130 +5,111 @@ namespace toanjam::highway
 
 namespace
 {
-constexpr double kBurstSec = 0.36;
+const Fill kHalo { Shape::glow, 0.0f, 0.0f, 1.0f };
 
-float random01(int seed)
+// 1 just as a note is struck, then quickly down.
+float attackOf(const SceneContext& c, double startSec)
 {
-    const auto s = std::sin(static_cast<float>(seed) * 12.9898f) * 43758.547f;
-    return s - std::floor(s);
+    return std::exp(-static_cast<float>(c.now() - startSec) * 9.0f);
 }
 
-// Light of many notes at once adds up, so each gives less in a chord.
-float shareOf(const Onset& onset)
+float releaseOf(const SceneContext& c, double endSec, float fadeSec)
 {
-    return std::pow(static_cast<float>(onset.noteCount), -0.7f);
+    return saturate(1.0f - static_cast<float>(c.now() - endSec) / fadeSec);
 }
 
-void drawBurst(const SceneContext& c, const PreparedNote& note, FlatPainter& world)
+// A white frame on the string that settles into its colour. What comes next shows through.
+void drawStruckNote(const SceneContext& c, const PreparedNote& note, FlatPainter& board)
 {
-    const auto age = static_cast<float>((c.now() - note.startSec) / kBurstSec); // 0-1
-    const auto at = c.soundingPoint(note, std::min(c.now(), note.endSec)) + Vec3 { 0.0f, 0.0f, -0.05f };
-    const auto dull = note.has(Technique::mute) || note.has(Technique::palmMute);
-    const auto ink = dull ? c.noteInk(note).mixed(ink::silver, 0.5f) : c.noteInk(note);
-    const auto fade = (1.0f - age) * (1.0f - age) * shareOf(c.onsetOf(note)) * (dull ? 0.45f : 1.0f);
-    const Fill glow { Shape::glow, 0.0f, 0.0f, 1.0f };
-
-    if (note.fret == 0)
-    {
-        world.sprite(at, c.boxOf(note).halfWidth * (1.2f + 0.5f * age), 0.36f, ink.lit(2.2f).withAlpha(fade), glow);
+    const auto dull = note.has(Technique::mute) || note.has(Technique::palmMute) || c.track.percussion;
+    const auto level = releaseOf(c, dull ? note.startSec + 0.06 : std::max(note.endSec, note.startSec + 0.08), 0.12f);
+    if (level <= 0.0f)
         return;
-    }
-    world.sprite(at, 0.8f + 0.4f * age, 0.62f + 0.4f * age, ink.lit(2.4f).withAlpha(fade), glow);
-    if (c.style.openFrames)
-        return; // this look lights the fret instead
-
-    const auto size = 0.3f + 0.75f * std::sqrt(age);
-    world.sprite(at, size, size, ink.lit(1.4f).withAlpha(fade * 0.6f), { Shape::ring, 0.88f, 0.10f, 1.0f });
-    if (dull)
-        return;
-    constexpr int kSparks = 9;
-    const auto seconds = age * static_cast<float>(kBurstSec);
-    const auto seed = static_cast<int>(std::fmod(note.startSec * 977.0, 65536.0)) + note.stringIndex * 31;
-    for (int i = 0; i < kSparks; ++i)
-    {
-        const auto angle = juce::MathConstants<float>::twoPi * (static_cast<float>(i) + random01(seed + i)) / kSparks;
-        const auto speed = 2.2f + 3.2f * random01(seed + 50 + i);
-        const auto pointAt = [&](float t)
-        {
-            const auto reach = speed * t * (1.0f - 0.9f * t);
-            return at + Vec3 { std::cos(angle) * reach, std::sin(angle) * reach + 0.5f * t - 3.0f * t * t, -0.3f * reach };
-        };
-        world.line(pointAt(std::max(0.0f, seconds - 0.05f)), pointAt(seconds), 0.035f, ink.lit(2.0f).withAlpha(0.0f),
-                   ink.lit(3.0f).withAlpha(fade), { Shape::line, 0.7f, 0.0f, 1.0f });
-    }
-}
-
-// The light under the finger while a note is held.
-void drawHeld(const SceneContext& c, const PreparedNote& note, FlatPainter& world)
-{
-    const auto age = static_cast<float>(c.now() - note.startSec);
-    const auto level = c.presence(note) * (0.55f + 0.45f * std::exp(-age * 2.0f)) * saturate(age / 0.03f) * shareOf(c.onsetOf(note));
-    const auto at = c.soundingPoint(note, std::min(c.now(), note.endSec)) + Vec3 { 0.0f, 0.0f, -0.04f };
-    const auto box = c.boxOf(note);
+    const auto attack = attackOf(c, note.startSec) * (note.continues ? 0.0f : 1.0f);
     const auto ink = c.noteInk(note);
-    world.sprite(at, box.halfWidth + (note.fret == 0 ? 0.2f : 0.45f), note.fret == 0 ? 0.26f : 0.55f,
-                 ink.lit(1.7f).withAlpha(level), { Shape::glow, 0.0f, 0.0f, 1.0f });
-    if (!c.style.openFrames || note.fret == 0)
-        return;
-    const auto reach = box.halfWidth * 1.7f;
-    const auto beam = ink.lit(0.9f).withAlpha(0.55f * level);
-    const Fill soft { Shape::line, 1.0f, 0.0f, 1.0f };
-    world.floorRect(at.x - reach, at.x + reach, 0.0f, 9.0f, 0.02f, beam, beam.withAlpha(0.0f), soft);
-    world.floorRect(at.x - reach, at.x + reach, SceneLayout::kNearZ, 0.0f, 0.02f, beam.withAlpha(0.0f), beam, soft);
+    const auto at = c.soundingPoint(note, std::min(c.now(), note.endSec));
+    const auto [left, right] = c.laneEdges(c.onsetOf(note).laneFret, c.onsetOf(note).laneWidth);
+    const auto bar = note.fret == 0 && !note.has(Technique::mute);
+    const auto w = (bar ? (right - left) * 0.5f : c.layout.cellWidth(note.fret) * 0.46f) + 0.05f + attack * 0.10f;
+    const auto h = (bar ? 0.11f : 0.22f) + attack * 0.07f;
+    if (c.softGlow())
+        board.sprite(at, w + 0.7f, h + 0.5f, ink.withAlpha(0.45f * level), kHalo);
+    const auto x = kRight * w;
+    const auto y = Tile::up() * h;
+    board.quad(at - x - y, at + x - y, at + x + y, at - x + y, ink.mixed(ink::white.lit(1.1f), attack).withAlpha(level),
+               { Shape::frame, w / h, 0.05f / h });
 }
 
-// The shape of the next chord, outlined on the strings just before it lands.
-void drawNextShape(const SceneContext& c, FlatPainter& world)
+// Dots like in a chord diagram: one under each finger, a ring at the nut for an open string.
+void drawDots(const SceneContext& c, const Onset& onset, float attack, float alpha, FlatPainter& board)
 {
-    constexpr float kNoticeSec = 1.0f;
-    const auto& onsets = c.track.onsets;
-    const auto next = std::upper_bound(onsets.begin(), onsets.end(), c.now(),
-                                       [](double t, const Onset& onset) { return t < onset.timeSec; });
-    if (next == onsets.end() || !next->chord)
+    if (alpha <= 0.0f)
         return;
-    const auto near = saturate(1.0f - static_cast<float>(next->timeSec - c.now()) / kNoticeSec);
-    const auto since = next == onsets.begin() ? 1.0f : static_cast<float>(c.now() - (next - 1)->timeSec);
-    for (int i = 0; i < next->noteCount; ++i)
+    for (int i = 0; i < onset.noteCount; ++i)
     {
-        const auto& note = c.noteOf(*next, i);
-        const auto box = c.boxOf(note);
-        const auto at = c.soundingPoint(note, note.startSec);
-        const auto w = box.halfWidth + 0.03f;
-        const auto h = box.halfHeight + 0.03f;
-        const auto ink = c.noteInk(note).lit(1.1f).withAlpha(0.95f * near * saturate(since / 0.1f));
-        const Vec3 x { w, 0.0f, 0.0f };
-        const Vec3 y { 0.0f, h, 0.0f };
-        world.quad(at - x - y, at + x - y, at + x + y, at - x + y, ink, { Shape::frame, w / h, 0.035f / h });
+        const auto& note = c.noteOf(onset, i);
+        const auto ink = c.noteInk(note).mixed(ink::white, attack * 0.8f).withAlpha(alpha);
+        const auto radius = 0.13f + 0.10f * attack;
+        auto at = c.soundingPoint(note, std::clamp(c.now(), note.startSec, note.endSec));
+        if (note.fret == 0)
+            at.x = c.layout.wireX(0.0f) - 0.36f * c.layout.towardsBridge();
+        if (c.softGlow())
+            board.sprite(at, 0.5f, 0.5f, ink.faded(0.4f), kHalo);
+        if (note.has(Technique::mute))
+            board.text(markText(Mark::dead), at - c.camera.up() * 0.12f, kRight, c.camera.up(), 0.24f, Align::centre,
+                       ink::silver.withAlpha(alpha), 0.0f);
+        else
+            board.sprite(at, radius, radius, ink, note.fret == 0 ? Fill { Shape::ring, 0.76f, 0.2f } : Fill { Shape::disc });
     }
+}
+
+// Dim dots where the next event will be played, from the moment its tiles open. They
+// brighten as it comes but stay weaker than anything that sounds.
+void drawNextDots(const SceneContext& c, FlatPainter& board)
+{
+    const auto next = c.nextOnset();
+    if (next == c.track.onsets.end())
+        return;
+    const auto until = c.secondsUntil(next->timeSec);
+    const auto closeness = 1.0f - until / c.settings.revealSeconds;
+    if (closeness <= 0.0f)
+        return;
+    const auto sinceLast = next == c.track.onsets.begin() ? 1.0f : static_cast<float>(c.now() - (next - 1)->timeSec);
+    const auto appear = saturate((c.settings.revealSeconds - until) / 0.15f) * saturate(sinceLast / 0.08f);
+    const auto strength = 0.30f + 0.45f * closeness; // as the eye sees it
+    drawDots(c, *next, 0.0f, std::pow(strength, 2.2f) * appear, board);
 }
 } // namespace
 
-void drawHits(const SceneContext& c, FlatPainter& world)
+void drawHits(const SceneContext& c, FlatPainter& board)
 {
-    drawNextShape(c, world);
+    drawNextDots(c, board);
 
+    constexpr double kLongestReleaseSec = 0.25;
     const auto& notes = c.track.notes;
-    for (auto i = c.track.firstNoteEndingAfter(c.now() - kPassSec); i < notes.size() && notes[i].startSec <= c.now(); ++i)
-        if (!notes[i].has(Technique::mute) && !notes[i].has(Technique::palmMute))
-            drawHeld(c, notes[i], world);
+    for (auto i = c.track.firstNoteEndingAfter(c.now() - kLongestReleaseSec); i < notes.size() && notes[i].startSec <= c.now(); ++i)
+        if (!c.onsetOf(notes[i]).chord)
+            drawStruckNote(c, notes[i], board);
 
-    const auto& onsets = c.track.onsets;
-    for (auto onset = firstAtOrAfter(onsets, c.now() - kBurstSec); onset != onsets.end() && onset->timeSec <= c.now(); ++onset)
-        for (int i = 0; i < onset->noteCount; ++i)
-            if (const auto& note = c.noteOf(*onset, i); !note.continues && note.startSec <= c.now())
-                drawBurst(c, note, world);
+    // A chord stays on the strings for as long as it sounds.
+    const auto next = c.nextOnset();
+    if (next == c.track.onsets.begin() || !(next - 1)->chord)
+        return;
+    const auto& last = *(next - 1);
+    const auto end = last.muted ? last.timeSec + 0.1 : std::max(last.holdEndSec, last.timeSec + 0.15);
+    drawDots(c, last, attackOf(c, last.timeSec), releaseOf(c, end, 0.1f), board);
 }
 
 void drawOverlay(const SceneContext& c, FlatPainter& overlay)
 {
     if (c.frame.countInBeats <= 0)
         return;
-    const Vec3 right { 1.0f, 0.0f, 0.0f };
     const Vec3 up { 0.0f, 1.0f, 0.0f };
-    const Vec3 middle { 0.0f, 0.1f, 0.0f };
-    overlay.quad(middle - right * 0.4f - up * 0.3f, middle + right * 0.4f - up * 0.3f, middle + right * 0.4f + up * 0.3f,
-                 middle - right * 0.4f + up * 0.3f, ink::board.withAlpha(0.9f), { Shape::glow });
-    overlay.text(juce::String(c.frame.countInBeats), middle - up * 0.1f, right, up, 0.2f, Align::centre, ink::white.lit(1.15f));
+    const Vec3 middle { 0.0f, 0.17f, 0.0f };
+    const auto x = kRight * 0.4f;
+    const auto y = up * 0.3f;
+    overlay.quad(middle - x - y, middle + x - y, middle + x + y, middle - x + y, ink::board.withAlpha(0.95f), { Shape::glow });
+    overlay.text(juce::String(c.frame.countInBeats), middle - up * 0.1f, kRight, up, 0.2f, Align::centre, ink::white);
 }
 
 } // namespace toanjam::highway

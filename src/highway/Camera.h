@@ -64,6 +64,7 @@ private:
     Vec3 forward_;
     Vec3 up_;
     float tanHalfWidth_ = 1.0f;
+    float tanHalfHeight_ = 1.0f;
     float pixelsPerUnit_ = 1.0f; // at distance 1
 };
 
