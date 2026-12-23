@@ -60,7 +60,13 @@ FretLabel fretLabel(const ScoreNote& note)
         text = "<" + text + ">";
     if (note.tied || hasTechnique(note.techniques, Technique::ghostNote))
         text = "(" + text + ")";
-    return { text, textWidth(text, style::kFret) };
+    FretLabel label { text, textWidth(text, style::kFret) };
+    if (note.trillFret >= 0)
+    {
+        label.trill = "(" + juce::String(note.trillFret) + ")";
+        label.trillWidth = textWidth(label.trill, style::kGraceFret);
+    }
+    return label;
 }
 
 // Every rise, hold and release of a bend needs its own stretch of arrow.
@@ -83,10 +89,15 @@ public:
         addBeats();
         addColumns();
         if (staff_)
-        {
             chooseStems();
-            for (std::size_t c = 0; c < plan_.columns.size(); ++c)
+        for (std::size_t c = 0; c < plan_.columns.size(); ++c)
+        {
+            if (staff_)
                 placeHeads(c);
+            separateVoices(c);
+            if (staff_ && !track_.percussion)
+                placeAccidentals(c);
+            placeDots(c);
         }
         measureInk();
         setSprings();
@@ -222,13 +233,9 @@ private:
 
     void placeHeads(std::size_t column)
     {
-        BeatPlan* sounding[2] {};
         for (const auto i : members_[column])
         {
             auto& beat = plan_.beats[i];
-            if (beat.heads.empty())
-                continue;
-            sounding[beat.voice] = &beat;
 
             // Walk away from the stem's far end, putting every other note of a cluster across the stem.
             auto previousStep = -1000;
@@ -242,21 +249,43 @@ private:
                 head.dx = !previousMoved ? 0.0f : beat.stemUp ? beat.headWidth - 0.12f : 0.12f - beat.headWidth;
             }
         }
+    }
 
-        if (sounding[0] != nullptr && sounding[1] != nullptr)
+    // Moves the second voice aside where its notes would land on the first one's.
+    void separateVoices(std::size_t column)
+    {
+        BeatPlan* sounding[2] {};
+        for (const auto i : members_[column])
+            if (!plan_.beats[i].heads.empty())
+                sounding[plan_.beats[i].voice] = &plan_.beats[i];
+        if (sounding[0] == nullptr || sounding[1] == nullptr)
+            return;
+
+        const auto& upper = *sounding[0];
+        auto& lower = *sounding[1];
+        if (staff_)
         {
-            const auto gap = sounding[0]->heads.front().staffStep - sounding[1]->heads.back().staffStep;
-            const auto sameHead = sounding[0]->heads.front().glyph == sounding[1]->heads.back().glyph
-                               && sounding[0]->beat->duration.dots == sounding[1]->beat->duration.dots;
+            const auto gap = upper.heads.front().staffStep - lower.heads.back().staffStep;
+            const auto sameHead = upper.heads.front().glyph == lower.heads.back().glyph
+                               && upper.beat->duration.dots == lower.beat->duration.dots;
             if (gap == 1)
-                sounding[1]->dx = sounding[0]->headWidth - 0.12f;
+                lower.dx = upper.headWidth - 0.12f;
             else if (gap < 0 || (gap == 0 && !sameHead))
-                sounding[1]->dx = sounding[0]->headWidth + 0.2f;
+                lower.dx = upper.headWidth + 0.2f;
         }
-
-        if (!track_.percussion)
-            placeAccidentals(column);
-        placeDots(column);
+        if (tab_)
+            for (std::size_t a = 0; a < upper.frets.size(); ++a)
+                for (std::size_t b = 0; b < lower.frets.size(); ++b)
+                {
+                    const auto& first = upper.beat->notes[a];
+                    const auto& second = lower.beat->notes[b];
+                    // Both voices holding the same note share one number.
+                    if (first.stringIndex != second.stringIndex
+                        || (lower.dx == 0.0f && upper.frets[a].trill.isEmpty() && upper.frets[a].text == lower.frets[b].text))
+                        continue;
+                    const auto left = (lower.headWidth - lower.frets[b].width) * 0.5f;
+                    lower.dx = juce::jmax(lower.dx, fretRight(upper, a) - left + 0.25f);
+                }
     }
 
     char32_t requiredAccidental(const SpelledPitch& pitch)
@@ -284,7 +313,7 @@ private:
             for (auto& head : beat.heads)
             {
                 const auto& note = beat.beat->notes[static_cast<std::size_t>(head.note)];
-                headsLeft = juce::jmin(headsLeft, beat.dx + head.dx);
+                headsLeft = juce::jmin(headsLeft, beat.dx + head.dx - (isGhost(beat, head) ? 0.45f : 0.0f));
                 const auto written = writtenPitch(track_, note);
                 if (note.grace)
                 {
@@ -340,62 +369,78 @@ private:
         {
             auto left = 0.0f, right = 1.0f;
             for (const auto i : members_[c])
-            {
-                auto& beat = plan_.beats[i];
-                if (beat.hidden)
-                    continue;
-                auto beatLeft = 0.0f, beatRight = beat.headWidth;
-                if (staff_)
+                if (const auto& beat = plan_.beats[i]; !beat.hidden)
                 {
-                    if (beat.beat->isRest())
-                        beatRight = 1.3f;
-                    for (const auto& head : beat.heads)
-                    {
-                        beatLeft = juce::jmin(beatLeft, head.dx, head.accidental != 0 ? head.accidentalDx : 0.0f);
-                        beatRight = juce::jmax(beatRight, head.dx + beat.headWidth);
-                    }
-                    if (beat.beat->duration.dots > 0)
-                        beatRight = juce::jmax(beatRight, beat.dotsDx + 0.65f * static_cast<float>(beat.beat->duration.dots));
-                    if (beat.beam < 0 && beat.stemUp && !beat.heads.empty() && beamCount(beat.beat->duration) > 0)
-                        beatRight = juce::jmax(beatRight, beat.headWidth + 0.85f);
-                    if (std::any_of(beat.beat->notes.begin(), beat.beat->notes.end(), [](const ScoreNote& n)
-                                    { return hasTechnique(n.techniques, Technique::ghostNote); }))
-                    {
-                        beatLeft -= 0.35f;
-                        beatRight += 0.35f;
-                    }
+                    const auto ink = inkOf(beat);
+                    left = juce::jmin(left, beat.dx + ink.getStart());
+                    right = juce::jmax(right, beat.dx + ink.getEnd());
                 }
-                if (tab_)
-                {
-                    for (const auto& label : beat.frets)
-                    {
-                        beatLeft = juce::jmin(beatLeft, (beat.headWidth - label.width) * 0.5f);
-                        beatRight = juce::jmax(beatRight, (beat.headWidth + label.width) * 0.5f);
-                    }
-                    for (const auto& note : beat.beat->notes)
-                    {
-                        if (note.trillFret >= 0)
-                            beatRight = juce::jmax(beatRight, beat.headWidth + 1.9f);
-                        beatRight = juce::jmax(beatRight, beat.headWidth + bendWidth(note));
-                    }
-                }
-                if (beat.beat->stroke == Stroke::down || beat.beat->stroke == Stroke::up)
-                    beatLeft -= 1.0f;
-                if (beat.hasGrace())
-                {
-                    auto width = 1.5f;
-                    for (const auto& head : beat.heads)
-                        if (head.graceAccidental != 0)
-                            width = 2.1f;
-                    beatLeft -= width;
-                    beat.graceDx = beatLeft;
-                }
-                left = juce::jmin(left, beat.dx + beatLeft);
-                right = juce::jmax(right, beat.dx + beatRight);
-            }
+            // Grace notes come before everything that sounds on the beat, then the brush arrow.
+            for (const auto i : members_[c])
+                if (plan_.beats[i].hasGrace())
+                    left = placeGrace(plan_.beats[i], left);
+            if (std::any_of(members_[c].begin(), members_[c].end(), [&](std::size_t i)
+                            { return plan_.beats[i].beat->stroke == Stroke::down || plan_.beats[i].beat->stroke == Stroke::up; }))
+                left -= 1.0f;
             plan_.columns[c].left = -left;
             plan_.columns[c].right = right;
         }
+    }
+
+    // What a beat draws around its own position, grace notes aside.
+    juce::Range<float> inkOf(const BeatPlan& beat) const
+    {
+        auto left = 0.0f, right = beat.headWidth;
+        if (staff_)
+        {
+            if (beat.beat->isRest())
+                right = 1.3f;
+            for (const auto& head : beat.heads)
+            {
+                const auto paren = isGhost(beat, head) ? 0.6f : 0.0f;
+                left = juce::jmin(left, head.dx - paren, head.accidental != 0 ? head.accidentalDx : 0.0f);
+                right = juce::jmax(right, head.dx + beat.headWidth + paren);
+            }
+            if (beat.beat->duration.dots > 0)
+                right = juce::jmax(right, beat.dotsDx + 0.65f * static_cast<float>(beat.beat->duration.dots));
+            if (beat.beam < 0 && beat.stemUp && !beat.heads.empty() && beamCount(beat.beat->duration) > 0)
+                right = juce::jmax(right, beat.headWidth + 0.85f);
+        }
+        if (tab_)
+            for (std::size_t n = 0; n < beat.frets.size(); ++n)
+            {
+                left = juce::jmin(left, (beat.headWidth - beat.frets[n].width) * 0.5f);
+                right = juce::jmax(right, fretRight(beat, n), beat.headWidth + bendWidth(beat.beat->notes[n]));
+            }
+        return { left, right };
+    }
+
+    static bool isGhost(const BeatPlan& beat, const HeadPlan& head)
+    {
+        return hasTechnique(beat.beat->notes[static_cast<std::size_t>(head.note)].techniques, Technique::ghostNote);
+    }
+
+    // Right edge of a fret number, with the second fret of a trill behind it.
+    static float fretRight(const BeatPlan& beat, std::size_t note)
+    {
+        const auto& label = beat.frets[note];
+        return (beat.headWidth + label.width) * 0.5f + (label.trill.isEmpty() ? 0.0f : 0.25f + label.trillWidth);
+    }
+
+    // Puts the grace notes of a beat to the left of `right`; returns their own left edge.
+    float placeGrace(BeatPlan& beat, float right) const
+    {
+        auto lead = 0.0f; // accidentals, side by side in front of the heads
+        for (auto& head : beat.heads)
+            if (head.graceAccidental != 0)
+            {
+                head.graceAccidentalDx = lead;
+                lead += musicGlyph(head.graceAccidental).bounds.getRight() * style::kGraceScale + 0.12f;
+            }
+        const auto left = right - 1.5f - lead;
+        beat.graceDx = left - beat.dx + 0.1f;
+        beat.graceHeadDx = beat.graceDx + lead;
+        return left;
     }
 
     void setSprings()

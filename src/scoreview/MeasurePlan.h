@@ -17,6 +17,7 @@ struct HeadPlan
     char32_t accidental = 0;
     float accidentalDx = 0.0f;
     char32_t graceAccidental = 0;
+    float graceAccidentalDx = 0.0f; // from BeatPlan::graceDx
     int graceStep = 0;
     bool openMark = false;
 
@@ -27,6 +28,8 @@ struct FretLabel
 {
     juce::String text;
     float width = 0.0f;
+    juce::String trill = {}; // the other fret, written smaller behind the first
+    float trillWidth = 0.0f;
 };
 
 struct BeatPlan
@@ -40,7 +43,8 @@ struct BeatPlan
     float headWidth = 1.18f;
     float dx = 0.0f;                // whole beat moved clear of the other voice
     float dotsDx = 0.0f;
-    float graceDx = 0.0f;           // left edge of the grace note
+    float graceDx = 0.0f;           // left edge of the grace notes, accidentals included
+    float graceHeadDx = 0.0f;       // their heads
     bool stemUp = true;
     int beam = -1;                  // index into MeasurePlan::beams
     bool hidden = false;            // a rest the other voice already shows

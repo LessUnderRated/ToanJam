@@ -66,6 +66,8 @@ void addSlots(const TrackPlan& plan, const MeasurePlan& measure, bool systemStar
     slot.index = measure.index;
     slot.x = measure.x;
     slot.width = measure.endX - measure.x;
+    slot.ticks = measure.endTick;
+    slot.irregular = measure.irregular;
 
     const auto start = systemStart ? measure.contentX - 0.8f : measure.x;
     const auto boundary = [&](std::size_t c)

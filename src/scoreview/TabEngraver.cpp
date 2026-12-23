@@ -77,7 +77,7 @@ private:
             if (note.grace)
             {
                 const auto text = note.grace->dead ? juce::String("X") : juce::String(note.grace->fret);
-                const auto graceLeft = measure.xOf(beat) + beat.graceDx + 0.1f;
+                const auto graceLeft = measure.xOf(beat) + beat.graceHeadDx;
                 const auto width = textWidth(text, style::kGraceFret);
                 number(text, graceLeft, y(note), style::kGraceFret, ink, Role::fret);
                 if (note.grace->slide != SlideType::none)
@@ -85,8 +85,8 @@ private:
                 if (note.grace->hammer || note.grace->slide == SlideType::legato)
                     out_.arc({ graceLeft + width * 0.5f, y(note) - 0.6f }, { centre, y(note) - 0.75f }, -0.35f, ink, Role::slur);
             }
-            if (note.trillFret >= 0)
-                number("(" + juce::String(note.trillFret) + ")", left + label.width + 0.25f, y(note), style::kGraceFret,
+            if (label.trill.isNotEmpty())
+                number(label.trill, left + label.width + 0.25f, y(note), style::kGraceFret,
                        ink, Role::fret);
             drawOpenSlide(note, left, left + label.width, ink);
         }
@@ -166,7 +166,7 @@ private:
             bottom = juce::jmax(bottom, y(beat.beat->notes[n]));
             left = juce::jmin(left, measure.xOf(beat) + (beat.headWidth - beat.frets[n].width) * 0.5f);
         }
-        const auto x = (beat.hasGrace() ? measure.xOf(beat) + beat.graceDx : left) - 0.55f;
+        const auto x = (beat.hasGrace() ? measure.xOf(beat) + beat.graceHeadDx : left) - 0.55f;
         const auto upward = beat.beat->stroke == Stroke::down; // low string first, and low is at the bottom
         const auto tip = upward ? top - 0.7f : bottom + 0.7f;
         const auto tail = upward ? bottom + 0.5f : top - 0.5f;

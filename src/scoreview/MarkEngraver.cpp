@@ -122,7 +122,7 @@ private:
 
     void measureNumbers()
     {
-        if (!plan_.options.measureNumbers)
+        if (!plan_.options.numbersAndLabels)
             return;
         for (int m = span_.first; m <= span_.last; ++m)
         {
@@ -182,11 +182,12 @@ private:
             auto left = 0.0f;
             std::vector<std::size_t> bent;
             for (std::size_t n = 0; n < beat.beat->notes.size(); ++n)
+            {
+                // The arrow rises past the higher strings, so it starts clear of every number.
+                left = juce::jmax(left, centre(measure, beat) + beat.frets[n].width * 0.5f + 0.15f);
                 if (!beat.beat->notes[n].bend.empty())
-                {
                     bent.push_back(n);
-                    left = juce::jmax(left, centre(measure, beat) + beat.frets[n].width * 0.5f + 0.15f);
-                }
+            }
             if (bent.empty())
                 return;
             // Highest string first: its arrow carries the label for equal bends below it.
@@ -462,7 +463,7 @@ private:
             const auto& measure = plan_.measures[static_cast<std::size_t>(m)];
             const auto& header = *measure.header;
             const auto left = m == span_.first ? 0.1f : measure.x;
-            const auto label = juce::String::fromUTF8(header.label.c_str());
+            const auto label = plan_.options.numbersAndLabels ? juce::String::fromUTF8(header.label.c_str()) : juce::String();
 
             juce::String tempo;
             if (m == 0 || header.tempoBpm)
@@ -515,12 +516,12 @@ private:
         top_.text(text, x + 0.5f, bottom - 0.42f, style::kLabel, Ink::label, Role::label);
     }
 
-    static float tempoWidth(const juce::String& bpm) { return 1.4f + textWidth("= " + bpm, style::kTempo); }
+    static float tempoWidth(const juce::String& bpm) { return 1.4f + textWidth("= " + bpm, style::kTempo); } // note included
 
     void drawTempo(const juce::String& bpm, float x, float baseline)
     {
         top_.glyph(glyphs::metronomeQuarter, x, baseline - 0.32f, Ink::note, Role::tempo, 0.62f);
-        top_.text("= " + bpm, x + 1.2f, baseline, style::kTempo, Ink::note, Role::tempo);
+        top_.text("= " + bpm, x + 1.4f, baseline, style::kTempo, Ink::note, Role::tempo);
     }
 
     // Two even notes = a long and a short one under a 3.

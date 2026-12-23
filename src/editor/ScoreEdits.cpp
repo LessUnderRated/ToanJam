@@ -238,14 +238,15 @@ bool tie(Score& score, const NoteTarget& target)
             return;
         // Work on a copy: the previous beat may be the one this visit just changed.
         const auto source = before->notes;
+        const auto wasRest = beat.isRest();
         for (const auto& from : source)
         {
-            if (target.stringIndex != NoteTarget::kAllStrings && !beat.isRest() && from.stringIndex != target.stringIndex)
+            if (target.stringIndex != NoteTarget::kAllStrings && !wasRest && from.stringIndex != target.stringIndex)
                 continue;
             auto* note = noteAt(beat, from.stringIndex);
             if (note == nullptr)
             {
-                if (!beat.isRest() && target.stringIndex == NoteTarget::kAllStrings)
+                if (!wasRest && target.stringIndex == NoteTarget::kAllStrings)
                     continue;
                 ScoreNote held;
                 held.stringIndex = from.stringIndex;

@@ -130,6 +130,27 @@ juce::Rectangle<float> ScoreLayout::tickArea(int measure, int fromTick, int toTi
     return measureArea(measure).withLeft(left).withRight(juce::jmax(left, edge(toTick)));
 }
 
+float ScoreLayout::tickX(ScorePosition position) const
+{
+    const auto* slot = measureSlot(position.measureIndex);
+    if (slot == nullptr)
+        return 0.0f;
+    auto left = slot->columns.front().left, right = slot->x + slot->width;
+    auto from = 0, to = slot->ticks;
+    for (const auto& column : slot->columns)
+    {
+        if (column.tick > position.tick)
+        {
+            right = column.left;
+            to = column.tick;
+            break;
+        }
+        left = column.left;
+        from = column.tick;
+    }
+    return left + (right - left) * juce::jlimit(0.0f, 1.0f, static_cast<float>(position.tick - from) / static_cast<float>(juce::jmax(1, to - from)));
+}
+
 juce::Rectangle<float> ScoreLayout::stringArea(int measure, int voice, int beat, int stringIndex) const
 {
     const auto* slot = slotOf(measureSlot(measure), voice, beat);

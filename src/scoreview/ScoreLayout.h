@@ -61,7 +61,7 @@ struct LayoutOptions
     bool rhythm = true;         // stems under the tab while notation is hidden
     bool drumTab = false;       // drum tracks show only the staff unless this is set
     bool markIrregular = false; // measures whose beats do not add up turn red
-    bool measureNumbers = true;
+    bool numbersAndLabels = true; // measure numbers and section labels
     int activeVoice = -1;       // the other voice is dimmed; -1 = neither
     float width = 0.0f;         // of a system; 0 = everything on one endless system
 
@@ -92,6 +92,8 @@ struct MeasureSlot
 {
     int index = 0;
     float x = 0.0f, width = 0.0f;
+    int ticks = 0;          // of the longest voice, or the time signature if that is longer
+    bool irregular = false; // too short or too long; only with LayoutOptions::markIrregular
     // The last slot of each voice is the empty place where typing appends a beat.
     std::vector<BeatSlot> voices[2];
     std::vector<ColumnSlot> columns; // every onset of both voices, in time order
@@ -137,6 +139,7 @@ struct ScoreLayout
     juce::Rectangle<float> columnArea(ScorePosition position) const;
     juce::Rectangle<float> measureArea(int measure) const;
     juce::Rectangle<float> tickArea(int measure, int fromTick, int toTick) const;
+    float tickX(ScorePosition position) const; // between onsets, in proportion to time
     // Where the fret number of a string sits, or would sit, in a beat.
     juce::Rectangle<float> stringArea(int measure, int voice, int beat, int stringIndex) const;
 };

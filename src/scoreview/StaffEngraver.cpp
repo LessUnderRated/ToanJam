@@ -269,12 +269,10 @@ private:
     {
         const auto ink = plan_.inkFor(measure, beat.voice);
         const auto y = 4.0f - static_cast<float>(main.graceStep) * 0.5f;
-        auto x = measure.xOf(beat) + beat.graceDx + 0.1f;
+        const auto x = measure.xOf(beat) + beat.graceHeadDx;
         if (main.graceAccidental != 0)
-        {
-            out_.glyph(main.graceAccidental, x, y, ink, Role::accidental, style::kGraceScale);
-            x += 0.7f;
-        }
+            out_.glyph(main.graceAccidental, measure.xOf(beat) + beat.graceDx + main.graceAccidentalDx, y, ink,
+                       Role::accidental, style::kGraceScale);
         const auto headWidth = 1.18f * style::kGraceScale;
         out_.glyph(grace.dead ? glyphs::headXBlack : glyphs::headBlack, x, y, ink, Role::head, style::kGraceScale);
         for (int line = 10; line <= main.graceStep; line += 2)
