@@ -123,7 +123,9 @@ private:
     RowEntry textEntry(StaffCanvas& canvas, int measure, const juce::String& text, float left, const TextStyle& style,
                        Ink ink, Role role)
     {
-        return { measure, left, textWidth(text, style),
+        const auto width = textWidth(text, style);
+        left = juce::jmin(left, span_.right - width); // stay on the line
+        return { measure, left, width,
                  [&canvas, text, left, style, ink, role](float y) { canvas.text(text, left, y, style, ink, role); } };
     }
 
@@ -359,12 +361,13 @@ private:
     RowEntry spanEntry(const TechniqueRun& run, const juce::String& name)
     {
         const auto nameWidth = textWidth(name, style::kTechnique);
-        const auto dashesFrom = run.left + nameWidth + 0.35f;
+        const auto left = juce::jmin(run.left, span_.right - nameWidth);
+        const auto dashesFrom = left + nameWidth + 0.35f;
         const auto right = run.ends ? run.right : span_.right - 0.3f;
         const auto dashed = run.beats > 1 && right > dashesFrom + 0.8f;
-        return { run.measure, run.left, dashed ? right - run.left : nameWidth, [=, this](float y)
+        return { run.measure, left, dashed ? right - left : nameWidth, [=, this](float y)
         {
-            host_.text(name, run.left, y, style::kTechnique, Ink::annotation, Role::technique);
+            host_.text(name, left, y, style::kTechnique, Ink::annotation, Role::technique);
             if (!dashed)
                 return;
             const auto line = y - 0.42f;

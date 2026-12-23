@@ -427,7 +427,7 @@ private:
             {
                 if (isMark(item.role))
                     marks.push_back(&item);
-                else if (isNote(item.role))
+                else if (isNote(item.role) && !std::holds_alternative<juce::Path>(item.shape)) // slanted: the bounds say little
                     notes.push_back(&item);
             }
             const auto clash = [](const DrawItem& a, const DrawItem& b)
