@@ -11,7 +11,7 @@ constexpr std::size_t kDrumVoices = 20;
 constexpr std::size_t kHeldNoteSearch = 256;
 constexpr double kHeldNoteMinSec = 0.08;
 
-std::size_t firstNoteFrom(const TrackPlan& plan, double songSec)
+std::size_t firstNoteFrom(const TrackEvents& plan, double songSec)
 {
     const auto it = std::lower_bound(plan.notes.begin(), plan.notes.end(), songSec,
                                      [](const NoteEvent& note, double t) { return note.startSec < t; });
@@ -19,7 +19,7 @@ std::size_t firstNoteFrom(const TrackPlan& plan, double songSec)
 }
 } // namespace
 
-TrackSynth::TrackSynth(const TrackPlan& shape, double sampleRate, std::uint32_t seed, const SoundFont* font)
+TrackSynth::TrackSynth(const TrackEvents& shape, double sampleRate, std::uint32_t seed, const SoundFont* font)
     : percussion_(shape.percussion)
     , instrument_(&instrumentFor(shape.midiProgram))
     , sampled_(font != nullptr ? SoundFontTrack::create(*font, shape, sampleRate) : nullptr)
@@ -47,17 +47,17 @@ TrackSynth::TrackSynth(const TrackPlan& shape, double sampleRate, std::uint32_t 
         amp_.prepare(sampleRate, instrument_->amp);
 }
 
-bool TrackSynth::sameShape(const TrackPlan& a, const TrackPlan& b)
+bool TrackSynth::sameShape(const TrackEvents& a, const TrackEvents& b)
 {
     return a.percussion == b.percussion && a.midiProgram == b.midiProgram && a.stringCount == b.stringCount;
 }
 
-void TrackSynth::relocate(const TrackPlan& plan, double songSec)
+void TrackSynth::relocate(const TrackEvents& plan, double songSec)
 {
     cursor_ = firstNoteFrom(plan, songSec);
 }
 
-void TrackSynth::jump(const TrackPlan& plan, double songSec)
+void TrackSynth::jump(const TrackEvents& plan, double songSec)
 {
     cursor_ = firstNoteFrom(plan, songSec - kSnapToleranceSec);
     if (!audible_ || percussion_ || instrument_->kind != Instrument::Kind::tone)
@@ -98,7 +98,7 @@ void TrackSynth::silence()
         voice.silence();
 }
 
-void TrackSynth::trigger(const TrackPlan& plan, const NoteEvent& note, double heldSec)
+void TrackSynth::trigger(const TrackEvents& plan, const NoteEvent& note, double heldSec)
 {
     if (sampled_ != nullptr)
     {
@@ -149,7 +149,7 @@ void TrackSynth::triggerDrum(const NoteEvent& note)
     quietest->start(patch, note.velocity);
 }
 
-void TrackSynth::begin(const TrackPlan& plan, bool audible, bool rolling, double songSec)
+void TrackSynth::begin(const TrackEvents& plan, bool audible, bool rolling, double songSec)
 {
     if (audible)
     {
@@ -180,7 +180,7 @@ void TrackSynth::renderVoices(int offset, int frames, double secPerFrame)
         voice.render(left, right_.data() + offset, frames);
 }
 
-void TrackSynth::render(const TrackPlan& plan, const PlaySpan& span)
+void TrackSynth::render(const TrackEvents& plan, const PlaySpan& span)
 {
     auto done = 0;
     while (span.rolling && cursor_ < plan.notes.size())

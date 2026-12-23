@@ -39,7 +39,7 @@ class SoundFontTrack
 {
 public:
     // Null when the bank lacks the instrument.
-    static std::unique_ptr<SoundFontTrack> create(const SoundFont& font, const TrackPlan& shape, double sampleRate);
+    static std::unique_ptr<SoundFontTrack> create(const SoundFont& font, const TrackEvents& shape, double sampleRate);
     ~SoundFontTrack();
 
     void start(const NoteEvent& note, const PitchPoint* curves, double heldSec);
@@ -59,7 +59,7 @@ private:
         bool held = false;
     };
 
-    SoundFontTrack(tsf* player, const TrackPlan& shape, double sampleRate);
+    SoundFontTrack(tsf* player, const TrackEvents& shape, double sampleRate);
     void stop(String& string);
 
     tsf* player_;

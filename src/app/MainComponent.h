@@ -1,17 +1,23 @@
 #pragma once
 
+#include <map>
+
 #include <JuceHeader.h>
 
 #include "app/AppSettings.h"
 #include "app/BottomDock.h"
 #include "app/Commands.h"
 #include "app/HeaderBar.h"
+#include "app/RecordingSession.h"
+#include "app/SongFiles.h"
 #include "app/Theme.h"
 #include "app/TransportBar.h"
+#include "editor/EditorComponent.h"
 #include "highway/HighwayComponent.h"
 #include "library/LibraryComponent.h"
 #include "modules/OverviewBar.h"
 #include "modules/PanelSettings.h"
+#include "scoreview/ViewerComponent.h"
 
 namespace toanjam
 {
@@ -19,6 +25,7 @@ namespace toanjam
 enum class ViewMode { edit, read, highway };
 
 // The window content: owns the document, the audio engine and every view of them.
+// Split over three files: the window itself, its tool windows, and its commands and menus.
 class MainComponent final : public juce::Component,
                             public juce::MenuBarModel,
                             public juce::ApplicationCommandTarget,
@@ -30,9 +37,11 @@ public:
     explicit MainComponent(AppSettings& settings);
     ~MainComponent() override;
 
-    void openFile(const juce::File& file);
-    // Runs the action now, or after the user has dealt with unsaved changes.
-    void whenSafeToClose(std::function<void()> action);
+    void openFile(const juce::File& file) { files_.open(file); }
+    void whenSafeToClose(std::function<void()> action) { files_.whenSafeToClose(std::move(action)); }
+
+    // The floating window of a tool command, built when first asked for and not yet shown.
+    juce::DocumentWindow& toolWindow(juce::CommandID command);
 
     std::function<void(const juce::String&)> onTitleChanged;
     std::function<void(bool)> onThemeChanged;
@@ -44,7 +53,7 @@ public:
     juce::PopupMenu getMenuForIndex(int index, const juce::String& name) override;
     void menuItemSelected(int, int) override {}
 
-    juce::ApplicationCommandTarget* getNextCommandTarget() override { return nullptr; }
+    juce::ApplicationCommandTarget* getNextCommandTarget() override { return &editor_.commands(); }
     void getAllCommands(juce::Array<juce::CommandID>& commands) override;
     void getCommandInfo(juce::CommandID command, juce::ApplicationCommandInfo& info) override;
     bool perform(const InvocationInfo& info) override;
@@ -58,26 +67,23 @@ private:
     void activeTrackChanged() override;
     void timerCallback() override;
 
+    void loadBackingTrack(); // after the song may have changed which file it plays
+    void updateTitle();
+    void showError(const juce::String& title, const juce::String& message);
+
     void setViewMode(ViewMode mode);
     void showLibrary(bool show);
-    void updateTitle();
-    void chooseFileToOpen();
-    void loadArchive(const juce::File& file, const std::string& songKey);
-    void setBackingTrack(const juce::File& file);
-    void loadBackingTrack(); // after the song may have changed which file it plays
-    void finishOpening(std::function<void()> apply, const juce::String& error);
-    void showError(const juce::String& title, const juce::String& message);
     void seekByMeasures(int count);
     void setLoopEdge(bool start);
     void stepTrack(int delta);
+
     void loadPanelSettings();
     void savePanelSettings();
-    // Opens the window for a tool, building it the first time; closes it if it is showing.
     void toggleTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makeTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makePreferences();
-    void setDarkTheme(bool dark);
     bool isToolShowing(juce::CommandID command) const;
+    void setDarkTheme(bool dark);
     void insertChord(const ScoreChord& chord);
 
     AppSettings& settings_;
@@ -86,6 +92,8 @@ private:
     TransportEngine transport_;
     juce::ApplicationCommandManager commands_;
     juce::TooltipWindow tooltips_ { this, 600 };
+    SongFiles files_;
+    RecordingSession recording_;
 
     HeaderBar header_;
     TransportBar transportBar_;
@@ -93,15 +101,14 @@ private:
     OverviewBar overview_;
     BottomDock dock_;
     HighwayComponent highway_;
+    ViewerComponent viewer_;
+    EditorComponent editor_;
     SongLibrary library_;
     LibraryComponent libraryView_;
 
     ViewMode viewMode_ = ViewMode::highway;
-    juce::ThreadPool loader_ { juce::ThreadPoolOptions {}.withThreadName("Song loader").withNumberOfThreads(1) };
-    int openRequest_ = 0; // only the newest request may replace the song
-    bool loading_ = false;
     std::string backingPath_; // what the transport has loaded
-    std::unique_ptr<juce::FileChooser> chooser_;
+    bool wasRecording_ = false;
     std::map<juce::CommandID, std::unique_ptr<juce::DocumentWindow>> tools_;
 };
 

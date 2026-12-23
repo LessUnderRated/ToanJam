@@ -106,12 +106,8 @@ void SpeedTrainerPanel::apply(bool enabled)
 {
     auto settings = trainer();
     settings.enabled = enabled;
-    if (enabled)
-    {
-        if (!transport_.getLoopRegion().isActive())
-            loopBars();
-        transport_.setPlaybackRate(settings.startRate);
-    }
+    if (enabled && !transport_.getLoopRegion().isActive())
+        loopBars();
     transport_.setSpeedTrainer(settings);
     startButton_.setButtonText(enabled ? "Stop" : "Start");
     startButton_.setToggleState(enabled, juce::dontSendNotification);

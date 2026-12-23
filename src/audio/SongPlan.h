@@ -39,7 +39,7 @@ struct NoteEvent
     int curvePointCount = 0;
 };
 
-struct TrackPlan
+struct TrackEvents
 {
     int midiProgram = 27;
     bool percussion = false;
@@ -50,7 +50,7 @@ struct TrackPlan
 
 struct SongPlan
 {
-    std::vector<TrackPlan> tracks;
+    std::vector<TrackEvents> tracks;
     std::vector<BeatMarker> beats;
     double durationSec = 0.0; // notes and bars, whichever ends later
 

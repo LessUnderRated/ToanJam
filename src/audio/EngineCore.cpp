@@ -393,6 +393,11 @@ void EngineCore::renderChunk(const float* inputLeft, const float* inputRight, fl
     }
     strip(ChannelId::master).process(left, right, frames, gainStep_);
     limiter_.process(left, right, frames);
+
+    auto peak = 0.0f;
+    for (int i = 0; i < frames; ++i)
+        peak = std::max(peak, std::max(std::abs(left[i]), std::abs(right[i])));
+    outputMeter_.push(peak);
 }
 
 void EngineCore::process(const float* inputLeft, const float* inputRight, float* const* outputs, int outputCount,

@@ -18,6 +18,7 @@ public:
     // For the menus, the command manager and the bottom modules.
     EditorCommands& commands() { return commands_; }
     EditorController& controller() { return controller_; }
+    bool handlesShortcuts = true; // off when a command manager maps the keys, so user changes to them count
 
     void setPaletteVisible(bool visible);
     bool isPaletteVisible() const { return palette_.isVisible(); }

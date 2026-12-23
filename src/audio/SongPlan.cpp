@@ -115,7 +115,7 @@ std::vector<PitchPoint> addCurves(const std::vector<PitchPoint>& a, const std::v
     return sum;
 }
 
-void storeCurve(TrackPlan& plan, NoteEvent& event, const std::vector<PitchPoint>& curve)
+void storeCurve(TrackEvents& plan, NoteEvent& event, const std::vector<PitchPoint>& curve)
 {
     event.firstCurvePoint = static_cast<int>(plan.curves.size());
     event.curvePointCount = std::min(static_cast<int>(curve.size()), NoteEvent::maxCurvePoints);
@@ -152,9 +152,9 @@ float tremoloInterval(const std::vector<BeatMarker>& beats, double timeSec)
     return static_cast<float>(interval);
 }
 
-TrackPlan buildTrack(const Track& track, const std::vector<BeatMarker>& beats)
+TrackEvents buildTrack(const Track& track, const std::vector<BeatMarker>& beats)
 {
-    TrackPlan plan;
+    TrackEvents plan;
     plan.midiProgram = std::clamp(track.midiProgram, 0, 127);
     plan.percussion = track.percussion;
     plan.stringCount = std::clamp(static_cast<int>(track.tuningMidi.size()), 1, kMaxStrings);

@@ -52,7 +52,7 @@ SoundFont::~SoundFont()
     tsf_close(bank_);
 }
 
-std::unique_ptr<SoundFontTrack> SoundFontTrack::create(const SoundFont& font, const TrackPlan& shape, double sampleRate)
+std::unique_ptr<SoundFontTrack> SoundFontTrack::create(const SoundFont& font, const TrackEvents& shape, double sampleRate)
 {
     const std::lock_guard lock(bankMutex());
     if (tsf_get_presetindex(font.bank_, shape.percussion ? kDrumBank : 0, shape.percussion ? 0 : shape.midiProgram) < 0)
@@ -62,7 +62,7 @@ std::unique_ptr<SoundFontTrack> SoundFontTrack::create(const SoundFont& font, co
 }
 
 // Claims all memory now; the audio thread only reuses it.
-SoundFontTrack::SoundFontTrack(tsf* player, const TrackPlan& shape, double sampleRate)
+SoundFontTrack::SoundFontTrack(tsf* player, const TrackEvents& shape, double sampleRate)
     : player_(player)
     , percussion_(shape.percussion)
     , sampleRate_(sampleRate)
