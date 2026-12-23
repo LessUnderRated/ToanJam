@@ -75,6 +75,8 @@ private:
     // Opens the window for a tool, building it the first time; closes it if it is showing.
     void toggleTool(juce::CommandID command);
     std::unique_ptr<juce::Component> makeTool(juce::CommandID command);
+    std::unique_ptr<juce::Component> makePreferences();
+    void setDarkTheme(bool dark);
     bool isToolShowing(juce::CommandID command) const;
     void insertChord(const ScoreChord& chord);
 
