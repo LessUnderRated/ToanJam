@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -35,6 +36,7 @@ struct VoiceNote
 theory::Neck neckOf(const ScoreTrack& track);
 int soundingPitch(const ScoreTrack& track, StringFret position); // the drum key on percussion
 
+int beatTicks(const MeasureHeader& header); // what a foot taps: a dotted quarter in 6/8
 int startTickOf(const Voice& voice, int beat);
 std::vector<VoiceNote> readVoice(const Voice& voice);
 
@@ -58,6 +60,11 @@ bool togglePitch(Score& score, const SongDocument::Cursor& cursor, int pitch, Du
 // Unties notes in this measure and the next whose beginning is gone.
 void dropBrokenTies(ScoreTrack& track, int measure, int voice);
 
+// SongDocument::edit for changes that may turn out impossible: those leave no undo step.
+bool editNotes(SongDocument& document, const juce::String& name, const std::function<bool(Score&)>& change,
+               const juce::String& mergeId = {});
+
 SongDocument::Cursor steppedCursor(const Score& score, SongDocument::Cursor cursor, int direction);
+SongDocument::Cursor cursorAt(const SongDocument& document, double timeSec); // the beat sounding then
 
 } // namespace toanjam

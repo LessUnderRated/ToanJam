@@ -79,13 +79,6 @@ bool appendSmallValues(int ticks, bool shortestFirst, std::vector<Duration>& res
     return true;
 }
 
-int beatTicks(const MeasureHeader& header)
-{
-    const auto unit = kTicksPerQuarter * 4 / std::max(1, header.denominator);
-    const auto compound = header.denominator >= 8 && header.numerator > 3 && header.numerator % 3 == 0;
-    return compound ? unit * 3 : unit;
-}
-
 // Note values for [start, end), broken at the beats so the rhythm stays readable.
 std::optional<std::vector<Duration>> valuesFor(int start, int end, const MeasureHeader& header, bool rest)
 {
@@ -166,6 +159,13 @@ int soundingPitch(const ScoreTrack& track, StringFret position)
     if (track.percussion || position.stringIndex >= static_cast<int>(track.tuningMidi.size()))
         return position.fret;
     return neckOf(track).pitch(position.stringIndex, position.fret);
+}
+
+int beatTicks(const MeasureHeader& header)
+{
+    const auto unit = kTicksPerQuarter * 4 / std::max(1, header.denominator);
+    const auto compound = header.denominator >= 8 && header.numerator > 3 && header.numerator % 3 == 0;
+    return compound ? unit * 3 : unit;
 }
 
 int startTickOf(const Voice& voice, int beat)
@@ -493,6 +493,16 @@ void dropBrokenTies(ScoreTrack& track, int measure, int voice)
         follow(track.measures[static_cast<std::size_t>(m)].voices[v], true);
 }
 
+bool editNotes(SongDocument& document, const juce::String& name, const std::function<bool(Score&)>& change,
+               const juce::String& mergeId)
+{
+    auto changed = *document.score();
+    if (!change(changed))
+        return false;
+    document.edit(name, [&](Score& score) { score = std::move(changed); }, mergeId);
+    return true;
+}
+
 SongDocument::Cursor steppedCursor(const Score& score, SongDocument::Cursor cursor, int direction)
 {
     if (cursor.track >= score.tracks.size())
@@ -524,6 +534,29 @@ SongDocument::Cursor steppedCursor(const Score& score, SongDocument::Cursor curs
     {
         --cursor.measure;
         cursor.beat = beatCount(cursor.measure) - 1;
+    }
+    return cursor;
+}
+
+SongDocument::Cursor cursorAt(const SongDocument& document, double timeSec)
+{
+    auto cursor = document.cursor();
+    const auto score = document.score();
+    const auto position = scorePositionAt(*score, document.timeline(), timeSec);
+    cursor.measure = position.measureIndex;
+    cursor.beat = 0;
+    if (cursor.track >= score->tracks.size()
+        || cursor.measure >= static_cast<int>(score->tracks[cursor.track].measures.size()))
+        return cursor;
+
+    const auto& voice = score->tracks[cursor.track].measures[static_cast<std::size_t>(cursor.measure)]
+                            .voices[static_cast<std::size_t>(cursor.voice)];
+    auto tick = 0;
+    for (std::size_t i = 0; i < voice.beats.size(); ++i)
+    {
+        if (tick <= position.tick + 1)
+            cursor.beat = static_cast<int>(i);
+        tick += voice.beats[i].duration.ticks();
     }
     return cursor;
 }
