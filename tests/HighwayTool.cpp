@@ -4,6 +4,7 @@
 
 #include "HighwayAudit.h"
 #include "HighwayDemoSong.h"
+#include "formats/ScoreFormats.h"
 #include "highway/HighwayCapture.h"
 #include "ingest/CdlcLoader.h"
 
@@ -26,7 +27,16 @@ std::optional<Song> loadSource(const juce::String& source)
         return makeHighwayDemoSong();
     if (source == "dense")
         return makeDenseHighwaySong();
-    auto result = ingest::loadImportedSong(juce::File::getCurrentWorkingDirectory().getChildFile(source));
+    const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(source);
+    if (!file.hasFileExtension("psarc"))
+    {
+        const auto imported = importScore(file);
+        if (imported.score)
+            return compileScore(*imported.score).song;
+        std::cerr << source << ": " << imported.error << std::endl;
+        return std::nullopt;
+    }
+    auto result = ingest::loadImportedSong(file);
     if (!result.ok())
     {
         std::cerr << source << ": " << result.error << std::endl;
@@ -154,7 +164,7 @@ int runHighwayTool(const juce::StringArray& arguments)
 {
     if (arguments.size() < 2)
     {
-        std::cerr << "usage: --highway <song.psarc | demo | dense> <output folder> [options]" << std::endl;
+        std::cerr << "usage: --highway <song file | demo | dense> <output folder> [options]" << std::endl;
         return 1;
     }
     const auto settings = settingsFrom(arguments);

@@ -90,8 +90,6 @@ void HighwayComponent::wake()
 
 void HighwayComponent::timerCallback()
 {
-    transport_.advanceFrame(); // the one place that drives the transport
-
     const auto position = transport_.getPositionSec();
     if (transport_.isPlaying() || position != seenPositionSec_)
         wake();
