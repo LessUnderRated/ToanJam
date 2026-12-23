@@ -87,6 +87,14 @@ void OverviewBar::measureDensity()
     density_ = std::move(smooth);
 }
 
+void OverviewBar::setPageRange(std::optional<juce::Range<double>> seconds)
+{
+    if (seconds == page_)
+        return;
+    page_ = seconds;
+    repaint();
+}
+
 void OverviewBar::playbackMoved(double positionSec, bool)
 {
     const auto loop = transport_.getLoopRegion();
@@ -144,6 +152,16 @@ void OverviewBar::paint(juce::Graphics& g)
         const auto height = juce::jmax(1.0f, density_[i] * area.getHeight());
         g.setColour(x < playheadX_ ? played : ahead);
         g.fillRect(x, area.getBottom() - height, kColumnWidth - 1.0f, height);
+    }
+
+    if (page_)
+    {
+        const auto left = xAt(page_->getStart());
+        const auto box = juce::Rectangle<float>(left, 1.5f, juce::jmax(8.0f, xAt(page_->getEnd()) - left), static_cast<float>(getHeight()) - 3.0f);
+        g.setColour(palette.text.withAlpha(0.10f));
+        g.fillRoundedRectangle(box, 4.0f);
+        g.setColour(palette.text.withAlpha(0.75f));
+        g.drawRoundedRectangle(box, 4.0f, 1.5f);
     }
 
     g.setColour(palette.text);

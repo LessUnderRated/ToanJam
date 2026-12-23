@@ -5,7 +5,7 @@ namespace toanjam::highway
 
 namespace
 {
-const Ink kChordInk { 0.397f, 0.658f, 0.791f };
+const Ink kChordInk { 0.38f, 0.72f, 0.65f };
 
 // One strip on the board says how long to hold, whatever the number of strings. It runs
 // out at the strings as the chord ends.
@@ -35,13 +35,13 @@ void drawGate(const SceneContext& c, float z, std::pair<float, float> edges, flo
     board.line({ edges.first, top, z }, { edges.second, top, z }, 0.028f, ink);
 }
 
+// Only a reminder to strum the same shape again, so it stays well behind the notes.
 void drawBar(const Onset& onset, float z, std::pair<float, float> edges, float alpha, FlatPainter& board)
 {
-    const auto ink = (onset.muted ? ink::silver : onset.palmMuted ? kChordInk.lit(0.4f) : kChordInk).withAlpha(alpha);
-    const Fill solid { Shape::line, 0.15f };
+    const auto ink = (onset.muted ? ink::silver : kChordInk).withAlpha((onset.palmMuted ? 0.16f : 0.26f) * alpha);
     for (const auto x : { edges.first, edges.second })
-        board.line({ x, 0.02f, z }, { x, 0.62f, z }, 0.065f, ink, ink, solid);
-    board.line({ edges.first, 0.07f, z }, { edges.second, 0.07f, z }, 0.10f, ink, ink, solid);
+        board.line({ x, 0.02f, z }, { x, 0.26f, z }, 0.035f, ink);
+    board.line({ edges.first, 0.03f, z }, { edges.second, 0.03f, z }, 0.05f, ink);
 }
 } // namespace
 

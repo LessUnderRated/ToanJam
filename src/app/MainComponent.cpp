@@ -45,10 +45,13 @@ MainComponent::MainComponent(AppSettings& settings)
     , overview_(document_, transport_)
     , highway_(transport_)
     , viewer_(document_, transport_)
+    , sheet_(document_, transport_)
     , editor_(document_, transport_)
     , library_(settings.dataFolder().getChildFile("library.xml"), SongFiles::readablePatterns(), readLibraryMeta)
     , libraryView_(library_)
 {
+    if (const auto accent = settings_.values().getValue("accentColour"); accent.isNotEmpty())
+        theme_.setAccent(juce::Colour::fromString(accent));
     setLookAndFeel(&theme_);
     juce::LookAndFeel::setDefaultLookAndFeel(&theme_);
 
@@ -68,6 +71,7 @@ MainComponent::MainComponent(AppSettings& settings)
     addAndMakeVisible(dock_);
     addAndMakeVisible(highway_);
     addChildComponent(viewer_);
+    addChildComponent(sheet_);
     addChildComponent(editor_);
     addChildComponent(libraryView_);
 
@@ -102,6 +106,8 @@ MainComponent::MainComponent(AppSettings& settings)
     if (!settings_.libraryFolders().isEmpty())
         library_.scan(settings_.libraryFolders());
 
+    sheet_.setMode(static_cast<SheetMode>(juce::jlimit(0, 2, settings_.values().getIntValue("sheetMode", 0))));
+    sheet_.onModeChanged = [this] { settings_.values().setValue("sheetMode", static_cast<int>(sheet_.mode())); };
     files_.onBusyChanged = [this] { updateTitle(); };
     files_.onOpened = [this] { showLibrary(false); };
 
@@ -117,7 +123,7 @@ MainComponent::MainComponent(AppSettings& settings)
 
     document_.addListener(this);
     document_.openSong(makeFixtureSong());
-    setViewMode(static_cast<ViewMode>(juce::jlimit(0, 2, settings_.values().getIntValue("viewMode", static_cast<int>(ViewMode::highway)))));
+    setViewMode(static_cast<ViewMode>(juce::jlimit(0, 3, settings_.values().getIntValue("viewMode", static_cast<int>(ViewMode::highway)))));
     setSize(1280, 800);
     startTimerHz(30);
 
@@ -239,6 +245,10 @@ void MainComponent::timerCallback()
     header_.update();
     transportBar_.update();
 
+    const auto page = viewer_.isVisible() ? viewer_.visibleMusic() : sheet_.isVisible() ? sheet_.visibleMusic()
+                    : editor_.isVisible() ? editor_.canvas().visibleMusic() : std::nullopt;
+    overview_.setPageRange(page ? std::optional(timesOf(document_, *page, transport_.getPositionSec())) : std::nullopt);
+
     if (const auto recording = recording_.isActive(); recording != wasRecording_)
     {
         wasRecording_ = recording;
@@ -302,6 +312,7 @@ void MainComponent::showLibrary(bool show)
     libraryView_.setVisible(show);
     highway_.setVisible(!show && viewMode_ == ViewMode::highway);
     viewer_.setVisible(!show && viewMode_ == ViewMode::read);
+    sheet_.setVisible(!show && viewMode_ == ViewMode::sheet);
     editor_.setVisible(!show && viewMode_ == ViewMode::edit);
     if (show)
         libraryView_.focusSearch();
@@ -336,7 +347,7 @@ void MainComponent::resized()
     dock_.setBounds(area.removeFromBottom(juce::jmin(dock_.preferredHeight(), area.getHeight() / 2)));
     transportBar_.setBounds(area.removeFromBottom(kTransportHeight));
     overview_.setBounds(area.removeFromBottom(OverviewBar::kHeight));
-    for (auto* view : std::initializer_list<juce::Component*> { &highway_, &viewer_, &editor_, &libraryView_ })
+    for (auto* view : std::initializer_list<juce::Component*> { &highway_, &viewer_, &sheet_, &editor_, &libraryView_ })
         view->setBounds(area);
 }
 

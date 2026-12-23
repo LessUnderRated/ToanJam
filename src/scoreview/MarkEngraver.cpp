@@ -136,7 +136,7 @@ private:
         for (int m = span_.first; m <= span_.last; ++m)
         {
             const auto& measure = plan_.measures[static_cast<std::size_t>(m)];
-            const auto text = juce::String(m + 1);
+            const auto text = juce::String(plan_.options.firstMeasure + m + 1);
             const auto left = m == span_.first ? 0.1f : measure.x - 0.1f;
             const auto width = textWidth(text, style::kMeasureNumber);
             top_.text(text, left, top_.above.reach(left, left + width) - 0.4f, style::kMeasureNumber,
@@ -482,11 +482,12 @@ private:
             const auto label = plan_.options.numbersAndLabels ? juce::String::fromUTF8(header.label.c_str()) : juce::String();
 
             juce::String tempo;
-            if (m == 0 || header.tempoBpm)
+            const auto opens = m == 0 && plan_.options.firstMeasure == 0;
+            if (opens || (m > 0 && header.tempoBpm))
             {
                 const auto bpm = plan_.score.tempoAt(m);
                 const auto before = m > 0 ? plan_.score.tempoAt(m - 1) : 0.0;
-                if (m == 0 || std::abs(bpm - before) > before * 0.01)
+                if (opens || std::abs(bpm - before) > before * 0.01)
                     tempo = tempoText(bpm);
             }
             const auto feelBefore = m > 0 ? plan_.measures[static_cast<std::size_t>(m - 1)].header->tripletFeel : TripletFeel::none;

@@ -19,11 +19,12 @@
 #include "modules/OverviewBar.h"
 #include "modules/PanelSettings.h"
 #include "scoreview/ViewerComponent.h"
+#include "sheet/SheetComponent.h"
 
 namespace toanjam
 {
 
-enum class ViewMode { edit, read, highway };
+enum class ViewMode { edit, read, highway, sheet }; // stored by number
 
 // The window content: owns the document, the audio engine and every view of them.
 // Split over three files: the window itself, its tool windows, and its commands and menus.
@@ -87,6 +88,9 @@ private:
     void showPluginPreferences();
     bool isToolShowing(juce::CommandID command) const;
     void setDarkTheme(bool dark);
+    void setAccent(juce::Colour colour);
+    void applyTheme();
+    void chooseAccent();
     void insertChord(const ScoreChord& chord);
 
     AppSettings& settings_;
@@ -106,6 +110,7 @@ private:
     BottomDock dock_;
     HighwayComponent highway_;
     ViewerComponent viewer_;
+    SheetComponent sheet_;
     EditorComponent editor_;
     SongLibrary library_;
     LibraryComponent libraryView_;

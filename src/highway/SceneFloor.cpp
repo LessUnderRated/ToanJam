@@ -118,7 +118,7 @@ void drawRails(const SceneContext& c, FlatPainter& painter)
                      ink.faded(smoothstep(behindStrings * 0.85f, behindStrings * 1.1f, z)), 0.75f);
     };
 
-    const auto numberInk = Ink { 0.19f, 0.38f, 0.47f, 0.95f }.lit(c.settings.gridBrightness);
+    const auto numberInk = Ink { 0.17f, 0.42f, 0.38f, 0.95f }.lit(c.settings.gridBrightness);
     const auto& beats = c.song.beats;
     auto beat = std::lower_bound(beats.begin(), beats.end(), c.horizonSec(),
                                  [](const BeatLine& b, double t) { return b.timeSec < t; });

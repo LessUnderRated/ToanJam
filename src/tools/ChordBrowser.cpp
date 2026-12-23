@@ -269,7 +269,7 @@ void ChordBrowser::shapeChanged()
             const auto root = !names_.empty() && names_.front().root.pitchClass() == theory::pitchClassOf(pitch);
             const auto name = names_.empty() ? theory::spellInKey(theory::pitchClassOf(pitch), 0) : names_.front().spell(pitch);
             marks.push_back({ { static_cast<int>(s), shape_[s] }, name.text(), root ? accent : juce::Colour(0xffe2dccf),
-                              juce::Colour(root ? 0xff04121f : 0xff241c16) });
+                              root ? Theme::of(*this).onAccent : juce::Colour(0xff241c16) });
         }
     neckView_.setNeck(neck_, kLastShapeFret);
     neckView_.setLeftHanded(settings_->values().leftHanded);

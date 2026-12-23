@@ -54,6 +54,22 @@ double ScoreCanvas::maximumScroll() const
     return juce::jmax(0.0, contentWidth() - getWidth());
 }
 
+std::optional<MusicSpan> ScoreCanvas::visibleMusic() const
+{
+    if (layout_.systems.empty() || getWidth() == 0)
+        return {};
+    const auto score = controller_.document().score();
+    const auto positionAt = [&](float x)
+    {
+        const auto measure = measureAt(x);
+        const auto* slot = layout_.measureSlot(measure);
+        const auto share = slot != nullptr ? (toLayoutX(x) - slot->x) / juce::jmax(0.1f, slot->width) : 0.0f;
+        return ScorePosition { measure, juce::roundToInt(juce::jlimit(0.0f, 1.0f, share)
+                                                         * static_cast<float>(score->measures[static_cast<std::size_t>(measure)].ticks())) };
+    };
+    return MusicSpan { positionAt(0.0f), positionAt(static_cast<float>(getWidth())) };
+}
+
 juce::Range<double> ScoreCanvas::visibleRange() const
 {
     return { scroll_, scroll_ + getWidth() };

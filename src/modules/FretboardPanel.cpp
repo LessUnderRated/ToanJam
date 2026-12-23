@@ -58,7 +58,7 @@ void FretboardPanel::contentChanged()
                 {
                     const auto root = interval->semitones == 0;
                     marks.push_back({ { s, fret }, labelFor(pitch, {}), root ? accent : juce::Colour(0xff4b4038),
-                                      root ? juce::Colour(0xff04121f) : juce::Colour(0xffe9e2d6), true });
+                                      root ? Theme::of(*this).onAccent : juce::Colour(0xffe9e2d6), true });
                 }
     }
     neck_.setScaleMarks(std::move(marks));

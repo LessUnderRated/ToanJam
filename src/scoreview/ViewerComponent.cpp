@@ -277,6 +277,23 @@ void ViewerComponent::updateFrame(double nowSec)
     }
 }
 
+std::optional<MusicSpan> ViewerComponent::visibleMusic() const
+{
+    const auto page = pageArea().toFloat();
+    std::optional<MusicSpan> visible;
+    for (const auto& system : layout_.systems)
+    {
+        const auto middle = toScreen({ 0.0f, system.y, 1.0f, system.height }).getCentreY();
+        if (middle < page.getY() || middle > page.getBottom() || system.measures.empty())
+            continue;
+        if (!visible)
+            visible = MusicSpan { { system.measures.front().index, 0 }, {} };
+        const auto last = system.measures.back().index;
+        visible->to = { last, document_.score()->measures[static_cast<std::size_t>(last)].ticks() };
+    }
+    return visible;
+}
+
 void ViewerComponent::repaintMarks(const std::vector<TickRange>& ranges)
 {
     for (const auto& range : ranges)

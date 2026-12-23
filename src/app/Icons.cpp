@@ -130,6 +130,14 @@ Shape makeShape(Icon icon)
             for (int i = 0; i < 4; ++i)
                 addLine(l, { { 4.0f, 6.0f + 4.0f * static_cast<float>(i) }, { 20.0f, 6.0f + 4.0f * static_cast<float>(i) } });
             break;
+        case Icon::sheet: // a chord diagram
+            addLine(l, { { 5.0f, 4.5f }, { 19.0f, 4.5f }, { 19.0f, 19.5f }, { 5.0f, 19.5f } });
+            l.closeSubPath();
+            addLine(l, { { 12.0f, 4.5f }, { 12.0f, 19.5f } });
+            addLine(l, { { 5.0f, 12.0f }, { 19.0f, 12.0f } });
+            f.addEllipse(9.3f, 5.6f, 5.4f, 5.4f);
+            f.addEllipse(2.3f, 13.1f, 5.4f, 5.4f);
+            break;
         case Icon::highway:
             addLine(l, { { 10.0f, 5.0f }, { 3.5f, 19.0f } });
             addLine(l, { { 14.0f, 5.0f }, { 20.5f, 19.0f } });

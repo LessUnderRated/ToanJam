@@ -35,6 +35,7 @@ public:
     const LayoutOptions& options() const { return options_; }
 
     juce::Range<double> visibleRange() const;
+    std::optional<MusicSpan> visibleMusic() const;
     double contentWidth() const;
     void scrollTo(double left);
     int verticalScroll() const { return verticalScroll_; }

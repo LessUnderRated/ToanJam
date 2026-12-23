@@ -22,7 +22,7 @@ const LookStyle& styleOf(HighwayLook look)
         { 0.0015f, 0.0033f, 0.0052f },
         { 0.0020f, 0.0050f, 0.0085f },
         0.0f,
-        { 0.0176f, 0.0823f, 0.1470f, 0.55f },
+        { 0.0140f, 0.1080f, 0.0980f, 0.55f },
         { 0.275f, 0.366f, 0.434f, 0.042f },
     };
     return look == HighwayLook::lane ? lane : stage;

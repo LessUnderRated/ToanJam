@@ -10,7 +10,7 @@ enum class Icon
     toStart, back, stop, play, pause, forward, toEnd,
     loop, trainer, metronome, countIn, record, recordSettings,
     library, open, save, undo, redo, tuner,
-    edit, view, highway, chevronDown, chevronUp, settings
+    edit, view, sheet, highway, chevronDown, chevronUp, settings
 };
 
 // Icons are drawn on a 24 x 24 grid.

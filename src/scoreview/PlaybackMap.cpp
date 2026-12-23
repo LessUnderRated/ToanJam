@@ -39,4 +39,10 @@ std::vector<TickRange> ticksBetween(const SongDocument& document, double startSe
     return ranges;
 }
 
+juce::Range<double> timesOf(const SongDocument& document, const MusicSpan& span, double nowSec)
+{
+    const auto start = nearestTimeOf(document, span.from, nowSec);
+    return { start, juce::jmax(start, timeAtScorePosition(*document.score(), document.timeline(), span.to, start)) };
+}
+
 } // namespace toanjam

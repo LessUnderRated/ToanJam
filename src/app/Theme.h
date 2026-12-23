@@ -18,8 +18,12 @@ struct Palette
     juce::Colour onAccent;
     juce::Colour record;
 
+    static const juce::Colour kDefaultAccent; // turquoise green
+
     static Palette dark();
     static Palette light();
+    // Shades the colour until it stands out from this palette's background.
+    void setAccent(juce::Colour colour);
 };
 
 class Theme final : public juce::LookAndFeel_V4
@@ -29,6 +33,8 @@ public:
 
     void setDark(bool dark);
     bool isDark() const { return dark_; }
+    void setAccent(juce::Colour colour);
+    juce::Colour accent() const { return accent_; } // as chosen, before it was fitted to the palette
     const Palette& palette() const { return palette_; }
 
     // The palette of the Theme a component is using, or the dark one outside the app.
@@ -85,6 +91,7 @@ private:
     void applyColours();
 
     bool dark_ = true;
+    juce::Colour accent_ = Palette::kDefaultAccent;
     Palette palette_;
 };
 

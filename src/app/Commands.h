@@ -17,6 +17,7 @@ enum CommandId : juce::CommandID
     trackNext, trackPrevious, trackGhost,
     toolsTuner, toolsScales, toolsChords,
     optionsPreferences,
+    viewSheet, // new ones go last: saved shortcuts refer to these numbers
     kFirstEditorCommand = 0x2000
 };
 

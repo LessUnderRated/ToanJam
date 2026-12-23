@@ -29,6 +29,7 @@ public:
 
     // Moves the cursor and scrolls; runs on every display refresh.
     void updateFrame(double nowSec);
+    std::optional<MusicSpan> visibleMusic() const; // the lines of which most can be seen
     float scrollPosition() const { return static_cast<float>(scroll_); }
 
     void paint(juce::Graphics& g) override;

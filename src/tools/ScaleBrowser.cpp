@@ -135,9 +135,9 @@ std::vector<NeckView::Mark> ScaleBrowser::marksFor(const std::optional<theory::S
                                   root ? juce::Colours::white : juce::Colours::black, false });
             else if (inside)
                 marks.push_back({ { s, fret }, labelFor(pitch), root ? accent : juce::Colour(0xffe2dccf),
-                                  juce::Colour(root ? 0xff04121f : 0xff241c16), false });
+                                  root ? Theme::of(*this).onAccent : juce::Colour(0xff241c16), false });
             else
-                marks.push_back({ { s, fret }, {}, juce::Colour(root ? 0xff35597d : 0xff5a4c41), juce::Colours::transparentBlack, true });
+                marks.push_back({ { s, fret }, {}, root ? accent.withMultipliedSaturation(0.7f).withMultipliedBrightness(0.55f) : juce::Colour(0xff5a4c41), juce::Colours::transparentBlack, true });
         }
     return marks;
 }

@@ -11,11 +11,40 @@ bool hasFlag(const juce::Component& c, const juce::Identifier& name)
 }
 } // namespace
 
+const juce::Colour Palette::kDefaultAccent { 0xff1fcfa8 };
+
+namespace
+{
+// Contrast ratio as WCAG defines it.
+float contrastBetween(juce::Colour a, juce::Colour b)
+{
+    const auto light = [](juce::Colour c)
+    {
+        const auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * linear(c.getFloatRed()) + 0.7152f * linear(c.getFloatGreen()) + 0.0722f * linear(c.getFloatBlue());
+    };
+    const auto la = light(a), lb = light(b);
+    return (juce::jmax(la, lb) + 0.05f) / (juce::jmin(la, lb) + 0.05f);
+}
+} // namespace
+
+void Palette::setAccent(juce::Colour colour)
+{
+    constexpr float kLeastContrast = 5.0f;
+    accent = colour.withAlpha(1.0f);
+    const auto towards = contrastBetween(background, juce::Colours::white) > contrastBetween(background, juce::Colours::black)
+                             ? juce::Colours::white : juce::Colours::black;
+    for (int i = 0; i < 20 && contrastBetween(accent, background) < kLeastContrast; ++i)
+        accent = accent.interpolatedWith(towards, 0.1f);
+    const juce::Colour ink(0xff04121f);
+    onAccent = contrastBetween(accent, ink) >= contrastBetween(accent, juce::Colours::white) ? ink : juce::Colours::white;
+}
+
 Palette Palette::dark()
 {
     return { juce::Colour(0xff08090b), juce::Colour(0xff111317), juce::Colour(0xff1b1e24),
              juce::Colour(0xff262a32), juce::Colour(0xff2a2e36), juce::Colour(0xff8b929e),
-             juce::Colour(0xffeceef1), juce::Colour(0xff3d9bff), juce::Colour(0xff04121f),
+             juce::Colour(0xffeceef1), juce::Colour(0xff1fcfa8), juce::Colour(0xff04121f),
              juce::Colour(0xffe5484d) };
 }
 
@@ -23,7 +52,7 @@ Palette Palette::light()
 {
     return { juce::Colour(0xfff4f5f7), juce::Colour(0xffffffff), juce::Colour(0xffeceef1),
              juce::Colour(0xffe0e3e8), juce::Colour(0xffd3d7de), juce::Colour(0xff626a76),
-             juce::Colour(0xff16181d), juce::Colour(0xff0b6bd3), juce::Colour(0xffffffff),
+             juce::Colour(0xff16181d), juce::Colour(0xff0a7f68), juce::Colour(0xffffffff),
              juce::Colour(0xffc9333a) };
 }
 
@@ -36,7 +65,14 @@ void Theme::setDark(bool dark)
 {
     dark_ = dark;
     palette_ = dark ? Palette::dark() : Palette::light();
+    palette_.setAccent(accent_);
     applyColours();
+}
+
+void Theme::setAccent(juce::Colour colour)
+{
+    accent_ = colour;
+    setDark(dark_);
 }
 
 const Palette& Theme::of(const juce::Component& component)

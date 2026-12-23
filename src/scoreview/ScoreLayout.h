@@ -62,6 +62,7 @@ struct LayoutOptions
     bool drumTab = false;       // drum tracks show only the staff unless this is set
     bool markIrregular = false; // measures whose beats do not add up turn red
     bool numbersAndLabels = true; // measure numbers and section labels
+    int firstMeasure = 0;         // of the piece, when the score is only an excerpt of it
     int activeVoice = -1;       // the other voice is dimmed; -1 = neither
     float width = 0.0f;         // of a system; 0 = everything on one endless system
 };

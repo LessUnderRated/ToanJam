@@ -53,7 +53,7 @@ public:
             }
             window.setSize(1280, 800);
             for (const auto& [command, picture] : { std::pair { fileLibrary, "library" }, std::pair { viewReader, "reader" },
-                                                    std::pair { viewEditor, "editor" }, std::pair { view3D, "highway" } })
+                                                    std::pair { viewEditor, "editor" }, std::pair { viewSheet, "sheet" }, std::pair { view3D, "highway" } })
             {
                 window.invoke(juce::ApplicationCommandTarget::InvocationInfo(command), false);
                 snapshot(window, picture);
