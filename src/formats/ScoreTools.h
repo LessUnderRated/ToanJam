@@ -14,8 +14,6 @@ int dynamicOf(int velocity);
 // Sets the technique bits implied by the typed fields (bend, slide, harmonic, ...).
 void flagDetails(ScoreNote& note);
 
-float curveLevel(const std::vector<CurvePoint>& curve, float position); // the curve must not be empty
-
 // The part of a bend or tremolo bar curve between two positions, for notes split by a tie.
 std::vector<CurvePoint> sliceCurve(const std::vector<CurvePoint>& curve, float from, float to);
 
@@ -40,6 +38,7 @@ void setTempo(Score& score, int measureIndex, double bpm);
 TrackRole guessRole(const ScoreTrack& track);
 
 // Percussion notes hold the drum key itself, so open strings of zero keep "tuning + fret" true.
+// Strings only tell simultaneous hits apart: notes without a free one are given one here.
 void makePercussion(ScoreTrack& track);
 
 // Forces every value into the range the app relies on and drops what cannot be saved.

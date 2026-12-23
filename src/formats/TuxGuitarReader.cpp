@@ -5,11 +5,11 @@
 #include <array>
 #include <map>
 
+#include "formats/ByteReader.h"
 #include "formats/Readers.h"
 #include "formats/Rhythm.h"
 #include "formats/ScoreTools.h"
 #include "formats/UntrustedText.h"
-#include "ingest/ByteReader.h"
 
 namespace toanjam::formats
 {
@@ -532,7 +532,7 @@ private:
         return curve;
     }
 
-    ingest::ByteReader in_;
+    ByteReader in_;
     int minor_ = 0;
 };
 

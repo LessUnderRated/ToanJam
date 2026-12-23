@@ -889,6 +889,8 @@ private:
         }
         for (auto m = staff.measures.size(); m < track.measures.size(); ++m)
             track.measures[m].clef = staff.clefs.empty() ? Clef::treble : staff.clefs.back();
+        if (track.percussion)
+            makePercussion(track);
         return track;
     }
 
@@ -904,12 +906,12 @@ private:
 
     static void assignDrums(RawStaff& staff, ScoreTrack& track)
     {
-        track.tuningMidi.assign(6, 0);
+        track.tuningMidi.clear();
         forEachBeat(staff, [](RawBeat& raw)
         {
             for (std::size_t i = 0; i < raw.beat.notes.size(); ++i)
             {
-                raw.beat.notes[i].stringIndex = static_cast<int>(i);
+                raw.beat.notes[i].stringIndex = -1; // until makePercussion
                 raw.beat.notes[i].fret = std::max(0, raw.pitches[i]);
             }
         });

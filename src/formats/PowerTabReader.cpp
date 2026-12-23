@@ -9,10 +9,10 @@
 #include <map>
 #include <set>
 
+#include "formats/ByteReader.h"
 #include "formats/Readers.h"
 #include "formats/Rhythm.h"
 #include "formats/ScoreTools.h"
-#include "ingest/ByteReader.h"
 
 namespace toanjam::formats
 {
@@ -321,7 +321,7 @@ private:
             length = in_.readU16LE();
         if (length == 0xffff)
             length = in_.readU32LE();
-        return trimmed(decodeText(in_.readBytes(length)));
+        return trimmed(decodeText(in_.read(length)));
     }
 
     Place readPlace()
@@ -483,7 +483,7 @@ private:
         return staff;
     }
 
-    ingest::ByteReader in_;
+    ByteReader in_;
     Warnings& warnings_;
     bool isLesson_ = false;
     std::string lessonSubtitle_;

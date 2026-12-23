@@ -5,10 +5,10 @@
 #include <array>
 #include <cmath>
 
+#include "formats/ByteReader.h"
 #include "formats/Readers.h"
 #include "formats/Rhythm.h"
 #include "formats/ScoreTools.h"
-#include "ingest/ByteReader.h"
 
 namespace toanjam::formats
 {
@@ -123,7 +123,7 @@ private:
     {
         if (size < 0)
             size = length;
-        const auto bytes = in_.readBytes(static_cast<std::size_t>(size));
+        const auto bytes = in_.read(static_cast<std::size_t>(size));
         return decodeText(Bytes(bytes).first(std::min<std::size_t>(bytes.size(), static_cast<std::size_t>(length))));
     }
 
@@ -338,7 +338,7 @@ private:
                 readBeat(track, voice, annotations);
             keepAnnotations(voice, std::move(annotations));
         }
-        if (version_ >= 500 && !in_.eof())
+        if (version_ >= 500 && !in_.atEnd())
             in_.skip(1); // line break
     }
 
@@ -760,7 +760,7 @@ private:
         }
     }
 
-    ingest::ByteReader in_;
+    ByteReader in_;
     Warnings& warnings_;
     const int version_;
     Score score_;

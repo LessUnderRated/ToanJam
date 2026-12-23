@@ -12,6 +12,7 @@
 #include "formats/Rhythm.h"
 #include "formats/ScoreTools.h"
 #include "formats/UntrustedText.h"
+#include "score/PlayOrder.h"
 
 namespace toanjam::formats
 {
@@ -155,11 +156,12 @@ public:
         readTracks();
         readMeasures();
         readTempos();
-        readBackingTrack();
         extendAlternateEndings(score_.measures);
-        for (std::size_t i = 0; i < score_.tracks.size(); ++i)
+        readBackingTrack();
+        for (auto& track : score_.tracks)
         {
-            auto& track = score_.tracks[i];
+            if (track.percussion)
+                makePercussion(track);
             resolveTiedFrets(track);
             moveHammersToTargets(track);
             track.role = guessRole(track);
@@ -673,7 +675,7 @@ private:
         if (track.percussion)
         {
             note.fret = drumKey(element, staves_[trackIndex], drumElement, variation, midi, fret);
-            note.stringIndex = string >= 0 && !isTaken(beat, string) ? string : freeString(beat);
+            note.stringIndex = string;
             flagDetails(note);
             beat.notes.push_back(std::move(note));
             return;
@@ -709,20 +711,6 @@ private:
         const auto* speed = properties != nullptr ? properties->getChildByAttribute("id", "688062467") : nullptr;
         const auto ticks = speed != nullptr ? childInt(*speed, "Int") : 0; // 480 to a quarter note
         return ticks <= 0 ? 32 : std::clamp(1920 / ticks, 8, 128);
-    }
-
-    static bool isTaken(const Beat& beat, int string)
-    {
-        return std::any_of(beat.notes.begin(), beat.notes.end(),
-                           [=](const ScoreNote& note) { return note.stringIndex == string; });
-    }
-
-    static int freeString(const Beat& beat)
-    {
-        auto string = 0;
-        while (isTaken(beat, string))
-            ++string;
-        return string;
     }
 
     static int drumKey(const juce::XmlElement& element, const Staff& staff, int drumElement, int variation, int midi, int fret)
@@ -872,43 +860,85 @@ private:
                     || (folder.createDirectory().wasOk() && target.replaceWithData(data->getData(), data->getSize())))
                     return target;
             }
+        // Never follow a path from the file onto the network.
         const auto original = childText(asset, "OriginalFilePath");
-        if (juce::File::isAbsolutePath(original) && juce::File(original).existsAsFile())
+        const auto isLocal = !original.startsWith("\\\\") && !original.startsWith("//");
+        if (isLocal && juce::File::isAbsolutePath(original) && juce::File(original).existsAsFile())
             return juce::File(original);
         return {};
     }
 
+    double secondsIn(int measureIndex) const
+    {
+        const auto quarters = static_cast<double>(score_.measures[static_cast<std::size_t>(measureIndex)].ticks()) / kTicksPerQuarter;
+        return quarters * 60.0 / score_.tempoAt(measureIndex);
+    }
+
+    // Guitar Pro pins one pass of a measure; a Score hands points to the passes in order.
     void readSyncPoints(double framePadding)
     {
-        auto lastTempo = 0.0;
+        struct Pin
+        {
+            double scoreSec = 0.0;
+            double audioSec = 0.0;
+            int measureIndex = 0;
+            int tick = 0;
+            double audioPerScoreSec = 1.0; // from here to the next pin
+        };
+
+        const auto order = playOrder(score_.measures);
+        std::vector<double> starts; // score time of every played measure
+        auto time = 0.0;
+        for (const auto index : order)
+        {
+            starts.push_back(time);
+            time += secondsIn(index);
+        }
+
+        std::vector<Pin> pins;
         forEachMasterAutomation("SyncPoint", [&](const juce::XmlElement& automation)
         {
             const auto* value = automation.getChildByName("Value");
             if (value == nullptr)
                 return;
-            if (childInt(*value, "BarOccurrence") > 0 || childText(automation, "Position").getDoubleValue() > 0.0)
-            {
-                warnings_.lost("audio sync points on repeats or inside measures");
+            const auto measureIndex = childInt(*value, "BarIndex", childInt(automation, "Bar"));
+            auto passesBefore = childInt(*value, "BarOccurrence");
+            const auto played = std::find_if(order.begin(), order.end(),
+                                             [&](int index) { return index == measureIndex && passesBefore-- == 0; });
+            if (played == order.end())
                 return;
-            }
-            const auto frames = childText(*value, "FrameOffset").getDoubleValue() - framePadding;
-            score_.syncPoints.push_back({ childInt(*value, "BarIndex", childInt(automation, "Bar")), frames / kAudioFrameRate });
-            lastTempo = childText(*value, "ModifiedTempo").getDoubleValue();
+            const auto place = std::clamp(childText(automation, "Position").getDoubleValue(), 0.0, 1.0);
+            const auto tempo = childText(*value, "ModifiedTempo").getDoubleValue();
+            Pin pin;
+            pin.scoreSec = starts[static_cast<std::size_t>(played - order.begin())] + place * secondsIn(measureIndex);
+            pin.audioSec = (childText(*value, "FrameOffset").getDoubleValue() - framePadding) / kAudioFrameRate;
+            pin.measureIndex = measureIndex;
+            pin.tick = juce::roundToInt(place * score_.measures[static_cast<std::size_t>(measureIndex)].ticks());
+            pin.audioPerScoreSec = tempo > 0.0 ? score_.tempoAt(measureIndex) / tempo : 1.0;
+            pins.push_back(pin);
         });
-        auto& points = score_.syncPoints;
-        std::stable_sort(points.begin(), points.end(),
-                         [](const SyncPoint& a, const SyncPoint& b) { return a.measureIndex < b.measureIndex; });
-
-        // The audio keeps the tempo of the last point to the end, which a point on the last measure expresses.
-        const auto lastMeasure = static_cast<int>(score_.measures.size()) - 1;
-        const auto hasRepeats = std::any_of(score_.measures.begin(), score_.measures.end(),
-                                            [](const MeasureHeader& header) { return header.repeatCloseCount > 0; });
-        if (points.empty() || points.back().measureIndex >= lastMeasure || lastTempo <= 0.0 || hasRepeats)
+        if (pins.empty())
             return;
-        auto quarters = 0.0;
-        for (auto i = std::max(0, points.back().measureIndex); i < lastMeasure; ++i)
-            quarters += static_cast<double>(score_.measures[static_cast<std::size_t>(i)].ticks()) / kTicksPerQuarter;
-        points.push_back({ lastMeasure, points.back().audioSec + quarters * 60.0 / lastTempo });
+        std::stable_sort(pins.begin(), pins.end(), [](const Pin& a, const Pin& b) { return a.scoreSec < b.scoreSec; });
+
+        // The recording keeps the speed of the last pin to the end, which one more pin expresses.
+        const auto& last = pins.back();
+        if (const auto rest = starts.back() - last.scoreSec; rest > 0.0)
+            pins.push_back({ starts.back(), last.audioSec + rest * last.audioPerScoreSec, order.back(), 0, 1.0 });
+
+        for (std::size_t i = 0; i < pins.size(); ++i)
+        {
+            // Passes of the same measure that were skipped over need a point too, or this one would go to them.
+            for (std::size_t p = 0; i > 0 && p < order.size(); ++p)
+            {
+                const auto& from = pins[i - 1];
+                if (order[p] != pins[i].measureIndex || starts[p] <= from.scoreSec || starts[p] + secondsIn(order[p]) > pins[i].scoreSec)
+                    continue;
+                const auto share = (starts[p] - from.scoreSec) / (pins[i].scoreSec - from.scoreSec);
+                score_.syncPoints.push_back({ order[p], from.audioSec + share * (pins[i].audioSec - from.audioSec), 0 });
+            }
+            score_.syncPoints.push_back({ pins[i].measureIndex, pins[i].audioSec, pins[i].tick });
+        }
     }
 
     const juce::XmlElement& root_;

@@ -533,7 +533,7 @@ Score readProject(const juce::String& json, const juce::File& folder, juce::var&
     }
     score.syncPoints = toList(root["syncPoints"], [](const juce::var& point)
     {
-        return SyncPoint { toInt(point["measure"], -1), toDouble(point["seconds"], 0.0) };
+        return SyncPoint { toInt(point["measure"], -1), toDouble(point["seconds"], 0.0), toInt(point["tick"], 0) };
     });
     score.measures = toList(root["measures"], toHeader);
     score.tracks = toList(root["tracks"], toTrack);
@@ -573,7 +573,11 @@ juce::MemoryBlock writeProject(const Score& score, const juce::File& folder, con
     if (!score.syncPoints.empty())
         out.set("syncPoints", fromList(score.syncPoints, [](const SyncPoint& point)
         {
-            return ObjectWriter().set("measure", point.measureIndex).set("seconds", point.audioSec).get();
+            return ObjectWriter()
+                .set("measure", point.measureIndex)
+                .setUnless("tick", point.tick, 0)
+                .set("seconds", point.audioSec)
+                .get();
         }));
     if (!extras.isVoid())
         out.set("app", extras);

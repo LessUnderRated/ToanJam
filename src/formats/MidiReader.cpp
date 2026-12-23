@@ -484,12 +484,14 @@ private:
         for (std::size_t m = 0; m < track.measures.size(); ++m)
             if (auto& voice = track.measures[m].voices[0]; !voice.beats.empty())
                 appendRests(voice, voiceTicks(voice), score_.measures[m].ticks() - voiceTicks(voice));
+        if (part.isDrums)
+            makePercussion(track);
         return track;
     }
 
     static std::vector<Beat> drumBeats(const std::vector<Chord>& chords, ScoreTrack& track)
     {
-        track.tuningMidi.assign(6, 0);
+        track.tuningMidi.clear();
         std::vector<Beat> beats;
         for (const auto& chord : chords)
         {
@@ -498,10 +500,9 @@ private:
             for (const auto& played : chord.notes)
             {
                 ScoreNote note;
-                note.stringIndex = static_cast<int>(beat.notes.size());
+                note.stringIndex = -1; // until makePercussion
                 note.fret = played.pitch;
-                if (beat.notes.size() < track.tuningMidi.size())
-                    beat.notes.push_back(std::move(note));
+                beat.notes.push_back(std::move(note));
             }
             beats.push_back(std::move(beat));
         }

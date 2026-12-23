@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <map>
 
 #include "formats/Rhythm.h"
 
@@ -26,6 +28,18 @@ void forEachNote(ScoreTrack& track, std::size_t voice, Visit visit)
 }
 
 float finiteOr(float value, float fallback) { return std::isfinite(value) ? value : fallback; }
+
+float curveLevel(const std::vector<CurvePoint>& curve, float position)
+{
+    const auto after = std::find_if(curve.begin(), curve.end(), [=](const CurvePoint& p) { return p.position > position; });
+    if (after == curve.end())
+        return curve.back().semitones;
+    if (after == curve.begin())
+        return after->semitones;
+    const auto& before = *(after - 1);
+    return before.semitones
+           + (after->semitones - before.semitones) * (position - before.position) / (after->position - before.position);
+}
 
 int nearestPowerOfTwo(int value, int highest)
 {
@@ -152,18 +166,6 @@ void flagDetails(ScoreNote& note)
         note.techniques |= Technique::trill;
     if (note.tremoloPickingDenominator > 0)
         note.techniques |= Technique::tremoloPicking;
-}
-
-float curveLevel(const std::vector<CurvePoint>& curve, float position)
-{
-    const auto after = std::find_if(curve.begin(), curve.end(), [=](const CurvePoint& p) { return p.position > position; });
-    if (after == curve.end())
-        return curve.back().semitones;
-    if (after == curve.begin())
-        return after->semitones;
-    const auto& before = *(after - 1);
-    return before.semitones
-           + (after->semitones - before.semitones) * (position - before.position) / (after->position - before.position);
 }
 
 std::vector<CurvePoint> sliceCurve(const std::vector<CurvePoint>& curve, float from, float to)
@@ -302,7 +304,38 @@ void makePercussion(ScoreTrack& track)
                 for (auto& note : beat.notes)
                     if (note.stringIndex >= 0 && note.stringIndex < static_cast<int>(track.tuningMidi.size()))
                         note.fret += track.tuningMidi[static_cast<std::size_t>(note.stringIndex)];
-    std::fill(track.tuningMidi.begin(), track.tuningMidi.end(), 0);
+
+    auto strings = track.tuningMidi.empty() ? std::size_t { 6 } : track.tuningMidi.size();
+    std::array<std::array<int, kMaxStrings>, 2> lastKeys {}; // by voice and string
+    for (auto& measure : track.measures)
+    {
+        std::map<int, std::uint32_t> struck; // strings in use, by tick
+        for (std::size_t v = 0; v < 2; ++v)
+        {
+            auto& last = lastKeys[v];
+            auto tick = 0;
+            for (auto& beat : measure.voices[v].beats)
+            {
+                auto& used = struck[tick];
+                const auto isFree = [&](int string) { return string >= 0 && string < kMaxStrings && (used & (1u << string)) == 0; };
+                for (auto& note : beat.notes)
+                {
+                    auto& string = note.stringIndex;
+                    if (!isFree(string) && note.tied)
+                        string = static_cast<int>(std::find(last.begin(), last.end(), note.fret) - last.begin());
+                    if (!isFree(string))
+                        string = std::countr_one(used);
+                    if (!isFree(string))
+                        continue; // more hands than strings; tidyScore drops it
+                    used |= 1u << string;
+                    last[static_cast<std::size_t>(string)] = note.fret;
+                    strings = std::max(strings, static_cast<std::size_t>(string) + 1);
+                }
+                tick += beat.duration.ticks();
+            }
+        }
+    }
+    track.tuningMidi.assign(strings, 0);
 }
 
 void tidyScore(Score& score, Warnings& warnings)
@@ -349,6 +382,8 @@ void tidyScore(Score& score, Warnings& warnings)
         return point.measureIndex < 0 || point.measureIndex >= static_cast<int>(score.measures.size())
             || !std::isfinite(point.audioSec);
     });
+    for (auto& point : score.syncPoints)
+        point.tick = std::clamp(point.tick, 0, score.measures[static_cast<std::size_t>(point.measureIndex)].ticks());
 }
 
 void reportUnevenMeasures(const Score& score, Warnings& warnings)
