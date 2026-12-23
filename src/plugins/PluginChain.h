@@ -19,10 +19,13 @@ namespace toanjam
 // A stereo processor made of plugins and the wires between them.
 //
 // Everything but processBlock, pushMidi and the peak readers belongs to the message thread.
+// prepareToPlay and releaseResources may also come from a device thread. Plugins must be prepared
+// on the message thread, so the chain is silent until that has caught up.
 // Changes to the wiring show in nodes() and wires() at once. The sound follows a few
 // milliseconds later: the output fades out, the new wiring takes over, and it fades in again.
 class PluginChain final : public juce::AudioProcessor,
-                          private juce::Timer
+                          private juce::Timer,
+                          private juce::AsyncUpdater
 {
 public:
     // The two ends of the chain, next to the ids of the plugins.
@@ -35,7 +38,7 @@ public:
 
     // Positions are in pixels at full size; y runs from the middle of the view.
     static constexpr int kColumnWidth = 196;
-    static constexpr int kRowHeight = 72;
+    static constexpr int kRowHeight = 66;
 
     struct NodeInfo
     {
@@ -110,6 +113,10 @@ public:
     bool hasMissing() const;
     static bool isChain(const juce::ValueTree& tree);
 
+    // What new plugins should be opened for.
+    double preparedRate() const { return sampleRate_; }
+    int preparedFrames() const { return maximumFrames_; }
+
     // ---- AudioProcessor
     const juce::String getName() const override { return "Plugin host"; }
     bool acceptsMidi() const override { return true; }
@@ -166,6 +173,8 @@ private:
     void finishCommit();
     void installPlan();
     void timerCallback() override;
+    void handleAsyncUpdate() override { followHost(); }
+    void followHost(); // prepares or releases the plugins, as the host last asked
     bool isAudioRunning() const;
     void processChunk(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi, int start);
 
@@ -174,7 +183,14 @@ private:
     juce::ListenerList<Listener> listeners_;
     int lastId_ = 9;
     bool prepared_ = false;
+    double sampleRate_ = 44100.0; // what the plugins are prepared for
+    int maximumFrames_ = 512;
     juce::uint32 commitTimeMs_ = 0;
+
+    // What the host asked for; no frames after releaseResources.
+    std::atomic<double> hostRate_ { 0.0 };
+    std::atomic<int> hostFrames_ { 0 };
+    std::atomic<bool> ready_ { false }; // the plan fits what the host asked for
 
     std::atomic<Gate> gate_ { Gate::open };
     std::atomic<int> settleFrames_ { 0 }; // how long new wiring needs until all delays are filled

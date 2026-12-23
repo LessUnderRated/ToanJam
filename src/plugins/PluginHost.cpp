@@ -26,9 +26,7 @@ PluginChain::Loader PluginHost::loader() const
 
 int PluginHost::addPlugin(const juce::PluginDescription& plugin, std::optional<PluginChain::Wire> into, juce::String& problem)
 {
-    const auto rate = chain_->getSampleRate() > 0.0 ? chain_->getSampleRate() : 44100.0;
-    const auto block = chain_->getBlockSize() > 0 ? chain_->getBlockSize() : 512;
-    auto instance = library_->load(plugin, rate, block, problem);
+    auto instance = library_->load(plugin, chain_->preparedRate(), chain_->preparedFrames(), problem);
     return instance != nullptr ? chain_->add(std::move(instance), into) : 0;
 }
 

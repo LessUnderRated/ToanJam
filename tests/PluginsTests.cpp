@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 
 #include "PluginFixture.h"
+#include "audio/TransportEngine.h"
 
 namespace toanjam
 {
@@ -91,6 +92,8 @@ public:
         testSaving();
         testMissing();
         testLifetime();
+        testDeviceThread();
+        testInEngine();
     }
 
 private:
@@ -216,6 +219,15 @@ private:
         const auto nodes = chain.nodes();
         expect(nodes[1].position.x >= nodes[0].position.x + PluginChain::kColumnWidth);
         expectEquals(nodes[1].position.y, 0.0f);
+
+        // Long chains stay quick to build, wire and tidy.
+        chain.clear();
+        const auto started = juce::Time::getMillisecondCounter();
+        for (int i = 0; i < 40; ++i)
+            chain.add(make("offset"));
+        chain.arrange();
+        expect(juce::Time::getMillisecondCounter() - started < 2000);
+        expectLevels(chain, 0.2f, 0.1f, 4.2f, 4.1f);
     }
 
     void testLatency()
@@ -430,6 +442,17 @@ private:
         copy.setMuted(false);
         expectLevels(copy, 0.5f, 0.5f, 0.1f, 0.0f);
 
+        auto broken = tree.createCopy(); // a file someone has been at
+        broken.setProperty("inputGain", "nan", nullptr);
+        broken.getChild(0).setProperty("x", "inf", nullptr);
+        broken.appendChild(broken.getChildWithName("Wire").createCopy(), nullptr);
+        broken.appendChild(juce::ValueTree("Wire"), nullptr);
+        PluginChain sturdy;
+        sturdy.restore(broken, toyLoader());
+        expectEquals(sturdy.nodes().size(), std::size_t(3));
+        expectEquals(sturdy.wires().size(), chain.wires().size());
+        expect(std::isfinite(sturdy.nodes()[0].position.x) && std::isfinite(sturdy.getInputGain()));
+
         copy.restore(juce::ValueTree("SomethingElse"), toyLoader());
         expectEquals(copy.nodes().size(), std::size_t(3));
     }
@@ -489,6 +512,93 @@ private:
         chain.clear();
         expect(watcher.gone == std::vector<int> { a, b });
     }
+
+    void testDeviceThread()
+    {
+        beginTest("a device thread may change the format while the message thread is busy");
+        PluginChain chain;
+        const auto gain = chain.add(make("gain"));
+        prepare(chain);
+        expectLevels(chain, 0.4f, 0.2f, 0.2f, 0.1f);
+        std::thread([&]
+        {
+            chain.releaseResources();
+            chain.setPlayConfigDetails(2, 2, 96000.0, 128);
+            chain.prepareToPlay(96000.0, 128);
+        }).join(); // would never end if it waited for this thread
+        expectEquals(toy(chain, gain).getSampleRate(), kRate, "left alone by the other thread");
+        juce::AudioBuffer<float> audio(2, kBlock);
+        juce::MidiBuffer midi;
+        chain.processBlock(audio, midi);
+        expectEquals(audio.getMagnitude(0, kBlock), 0.0f);
+        pumpMessages(20);
+        expectEquals(toy(chain, gain).getSampleRate(), 96000.0);
+        expectLevels(chain, 0.4f, 0.2f, 0.2f, 0.1f); // in blocks longer than announced, too
+    }
+
+    // The real engine calls the chain: its chunks, its try-lock, its restarts.
+    void testInEngine()
+    {
+        beginTest("in the audio engine");
+        TransportEngine engine(TransportEngine::Output::manual);
+        PluginHost host;
+        const auto& chain = host.chain();
+        engine.setOutputGain(1.0f);
+        engine.setInsert(ChannelId::pluginHost, chain);
+        engine.setMonitoringEnabled(true);
+        engine.setInputChannel(0, true);
+
+        juce::AudioBuffer<float> input(2, 480), output(2, 480);
+        auto phase = 0.0;
+        std::vector<float> heard;
+        const auto render = [&](int blocks)
+        {
+            for (int block = 0; block < blocks; ++block)
+            {
+                for (int i = 0; i < 480; ++i)
+                {
+                    const auto sample = 0.2f * static_cast<float>(std::sin(phase += 0.03));
+                    input.setSample(0, i, sample);
+                    input.setSample(1, i, sample);
+                }
+                engine.render(output, &input);
+                heard.insert(heard.end(), output.getReadPointer(0), output.getReadPointer(0) + 480);
+                if (block % 4 == 0)
+                    pumpMessages(1);
+            }
+        };
+        const auto loudest = [&]
+        {
+            heard.clear();
+            render(20);
+            return *std::max_element(heard.begin(), heard.end());
+        };
+        render(60);
+        expectWithinAbsoluteError(loudest(), 0.2f, 0.01f);
+        const auto gain = chain->add(make("gain"));
+        heard.clear();
+        render(60);
+        expect(biggestStep(heard) < 0.012f, "no click at " + juce::String(biggestStep(heard)));
+        expectWithinAbsoluteError(loudest(), 0.1f, 0.005f);
+        expect(engine.consumePeak(ChannelId::pluginHost) > 0.05f && chain->consumeInputPeak(0) > 0.15f);
+
+        engine.changeManualRate(96000.0);
+        render(20);
+        expectEquals(toy(*chain, gain).getSampleRate(), 96000.0);
+        expectWithinAbsoluteError(loudest(), 0.1f, 0.005f);
+
+        // Chunk lengths alternate in the engine, which must not cost memory either.
+        HeapWatch::watchThisThread(true);
+        const auto uses = HeapWatch::count();
+        for (int block = 0; block < 50; ++block)
+            engine.render(output, &input);
+        HeapWatch::watchThisThread(false);
+        expectEquals(HeapWatch::count() - uses, 0);
+
+        engine.setInsert(ChannelId::pluginHost, nullptr);
+        render(4);
+        expectWithinAbsoluteError(loudest(), 0.2f, 0.01f, "without the chain");
+    }
 };
 
 static PluginChainTests pluginChainTests;
@@ -503,7 +613,11 @@ public:
     {
         const auto commandLine = juce::JUCEApplicationBase::getCommandLineParameters();
         if (isPluginScanCommand(commandLine))
-            runPluginScan(commandLine, [](juce::AudioPluginFormatManager& formats) { formats.addFormat(std::make_unique<ToyFormat>()); });
+            runPluginScan(commandLine, [](juce::AudioPluginFormatManager& formats)
+            {
+                juce::addDefaultFormatsToManager(formats);
+                formats.addFormat(std::make_unique<ToyFormat>());
+            });
     }
 };
 
@@ -528,6 +642,7 @@ public:
         testCancel();
         testHost();
         testStandardFolders();
+        testRealPlugins();
     }
 
 private:
@@ -587,9 +702,9 @@ private:
         scan(*library);
         expectEquals(names(*library).joinIntoString(" "), juce::String("gain latency offset synth"));
         expectEquals(library->blocked().size(), std::size_t(4));
-        expectEquals(reasonFor(*library, crashing), juce::String("Crashed while it was examined"));
-        expectEquals(reasonFor(*library, hanging), juce::String("Did not answer in time"));
-        expectEquals(reasonFor(*library, empty), juce::String("Holds no plugin that works here"));
+        expectEquals(reasonFor(*library, crashing), juce::String("Crashed"));
+        expectEquals(reasonFor(*library, hanging), juce::String("Did not answer"));
+        expectEquals(reasonFor(*library, empty), juce::String("No usable plugin"));
         expectEquals(reasonFor(*library, refusing), juce::String("Needs a licence"));
         expectEquals(library->progress().done, library->progress().total);
 
@@ -669,7 +784,7 @@ private:
         library->skipFile();
         expect(pumpUntil([&] { return !library->isScanning(); }));
         expectEquals(names(*library).joinIntoString(" "), juce::String("gain offset"));
-        expectEquals(reasonFor(*library, hanging), juce::String("Skipped while it was examined"));
+        expectEquals(reasonFor(*library, hanging), juce::String("Skipped"));
 
         library->startScan(true);
         expect(pumpUntil(atHanging));
@@ -735,6 +850,56 @@ private:
         const auto folders = library.standardFolders();
         logMessage("  " + folders.joinIntoString(", "));
         expect(!folders.isEmpty());
+    }
+
+    // Set TOANJAM_VST3_DIR to a folder of VST3 plugins to put them through the host. No editor
+    // is opened.
+    void testRealPlugins()
+    {
+        const juce::File folder(juce::SystemStats::getEnvironmentVariable("TOANJAM_VST3_DIR", {}));
+        if (!folder.isDirectory())
+            return;
+        beginTest("real VST3 plugins");
+        auto command = PluginScanCommand::thisApp();
+        command.command.add("plugin-scan-worker");
+        PluginHost host(std::make_unique<PluginLibrary>(command));
+        host.library().setUserFolders({ folder.getFullPathName() });
+        scan(host.library());
+        for (const auto& entry : host.library().blocked())
+            logMessage("  blocked: " + entry.file + ": " + entry.reason);
+        expect(!host.library().plugins().empty());
+        prepare(*host.chain());
+        for (const auto& known : host.library().plugins())
+        {
+            juce::String problem;
+            const auto id = host.addPlugin(known.description, std::nullopt, problem);
+            expect(id != 0, known.description.name + ": " + problem);
+            const auto node = host.chain()->nodes().back();
+            logMessage("  " + node.name + " by " + node.maker + ", audio in " + juce::String(static_cast<int>(node.ports.audioIn)) + ", MIDI in "
+                       + juce::String(static_cast<int>(node.ports.midiIn)));
+        }
+        const auto [left, right] = levelsAfter(*host.chain(), 0.2f, 0.2f);
+        logMessage("  0.2 becomes " + juce::String(left, 3) + " and " + juce::String(right, 3));
+        // JUCE's VST3 wrapper makes room for events the first time they come.
+        for (const auto* round : { "first", "second" })
+        {
+            AudioThread audio(*host.chain());
+            for (const auto& node : host.chain()->nodes())
+            {
+                host.chain()->setBypassed(node.id, false);
+                pumpMessages(60);
+                host.chain()->pushMidi(juce::MidiMessage::noteOn(1, 60, 0.7f));
+                pumpMessages(60);
+                host.chain()->setBypassed(node.id, true);
+            }
+            pumpMessages(200);
+            audio.stop();
+            logMessage(juce::String("  heap uses on the audio thread, ") + round + " round: " + juce::String(audio.heapUses()));
+        }
+        const auto state = juce::parseXML(host.saveState()->toString());
+        host.restoreState(*state);
+        expect(!host.chain()->hasMissing());
+        expectEquals(host.chain()->nodes().size(), host.library().plugins().size());
     }
 
     juce::File folder_;

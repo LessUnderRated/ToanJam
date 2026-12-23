@@ -46,7 +46,7 @@ juce::XmlElement examine(juce::AudioPluginFormatManager& formats, const juce::St
             format->findAllTypesForFile(found, file);
     if (found.isEmpty())
     {
-        report.setAttribute("problem", "Holds no plugin that works here");
+        report.setAttribute("problem", "No usable plugin");
         return report;
     }
 
@@ -127,7 +127,7 @@ PluginScanResult scanPluginFile(const PluginScanCommand& command, const juce::St
             process.kill();
             result.withFileExtension("part").deleteFile();
             if (!outcome.cancelled)
-                outcome.problem = "Did not answer in time";
+                outcome.problem = "Did not answer";
             return outcome;
         }
         juce::Thread::sleep(10);
@@ -138,7 +138,7 @@ PluginScanResult scanPluginFile(const PluginScanCommand& command, const juce::St
     result.withFileExtension("part").deleteFile();
     if (report == nullptr)
     {
-        outcome.problem = "Crashed while it was examined";
+        outcome.problem = "Crashed";
         return outcome;
     }
     outcome.problem = report->getStringAttribute("problem");

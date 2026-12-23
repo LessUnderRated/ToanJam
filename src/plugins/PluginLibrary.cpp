@@ -162,7 +162,7 @@ void PluginLibrary::run()
         if (result.cancelled && threadShouldExit())
             break;
         if (result.cancelled)
-            result.problem = "Skipped while it was examined";
+            result.problem = "Skipped";
         {
             const std::scoped_lock lock(mutex_);
             findings_.push_back({ job.file, std::move(result), juce::File(job.file).getLastModificationTime() });

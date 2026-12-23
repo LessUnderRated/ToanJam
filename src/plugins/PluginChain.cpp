@@ -36,6 +36,12 @@ float savedGain(const juce::ValueTree& tree, const juce::Identifier& name)
     return std::isfinite(gain) ? juce::jlimit(0.0f, 4.0f, gain) : 1.0f;
 }
 
+float savedPosition(const juce::ValueTree& tree, const juce::Identifier& name)
+{
+    const auto position = static_cast<float>(tree.getProperty(name, 0.0));
+    return std::isfinite(position) ? juce::jlimit(-50000.0f, 50000.0f, position) : 0.0f;
+}
+
 void raisePeaks(std::array<std::atomic<float>, 2>& peaks, const juce::AudioBuffer<float>& audio, int frames)
 {
     for (int side = 0; side < 2; ++side)
@@ -58,6 +64,7 @@ PluginChain::PluginChain()
 
 PluginChain::~PluginChain()
 {
+    cancelPendingUpdate();
     stopTimer();
     for (const auto& node : nodes_)
         listeners_.call(&Listener::pluginAboutToGo, node.id);
@@ -80,7 +87,7 @@ int PluginChain::insert(std::shared_ptr<PluginNode> plugin, juce::Point<float> p
 {
     plugin->onLatencyChanged = [this] { commit(); };
     if (prepared_) // now, since the swap must be short
-        plugin->prepare(getSampleRate(), getBlockSize(), isNonRealtime());
+        plugin->prepare(sampleRate_, maximumFrames_, isNonRealtime());
     nodes_.push_back({ ++lastId_, std::move(plugin), position, {} });
     return lastId_;
 }
@@ -230,6 +237,20 @@ void PluginChain::arrange()
             if (wire.from.node != kInput && wire.to.node != kOutput)
                 columns[wire.to.node] = juce::jmax(columns[wire.to.node], columns[wire.from.node] + 1);
 
+    // Then everything moves up to what it feeds, so that wires need not pass behind plugins.
+    for (std::size_t round = 0; round < nodes_.size(); ++round)
+    {
+        for (const auto& node : nodes_)
+        {
+            std::optional<int> next;
+            for (const auto& wire : wires_)
+                if (wire.from.node == node.id && wire.to.node != kOutput)
+                    next = juce::jmin(next.value_or(columns[wire.to.node]), columns[wire.to.node]);
+            if (next.has_value())
+                columns[node.id] = *next - 1;
+        }
+    }
+
     std::map<int, std::vector<Node*>> byColumn;
     for (auto& node : nodes_)
         byColumn[columns[node.id]].push_back(&node);
@@ -321,8 +342,12 @@ NodePorts PluginChain::portsOf(int id) const
 
 bool PluginChain::feeds(int from, int to) const
 {
-    return std::any_of(wires_.begin(), wires_.end(), [&](const auto& wire)
-    { return wire.from.node == from && (wire.to.node == to || feeds(wire.to.node, to)); });
+    std::vector<int> reached { from };
+    for (std::size_t i = 0; i < reached.size(); ++i)
+        for (const auto& wire : wires_)
+            if (wire.from.node == reached[i] && std::find(reached.begin(), reached.end(), wire.to.node) == reached.end())
+                reached.push_back(wire.to.node);
+    return from != to && std::find(reached.begin(), reached.end(), to) != reached.end();
 }
 
 bool PluginChain::canConnect(const Wire& wire) const
@@ -433,9 +458,7 @@ bool PluginChain::isChain(const juce::ValueTree& tree)
 std::shared_ptr<PluginNode> PluginChain::makeNode(const juce::PluginDescription& description, NodePorts ports,
                                                   const juce::MemoryBlock& state, const Loader& loader, juce::String& problem) const
 {
-    const auto rate = prepared_ ? getSampleRate() : 44100.0;
-    const auto block = prepared_ ? getBlockSize() : 512;
-    auto plugin = loader(description, rate, block, problem);
+    auto plugin = loader(description, sampleRate_, maximumFrames_, problem);
     if (plugin == nullptr)
         return std::make_shared<PluginNode>(description, ports, state);
 
@@ -471,7 +494,7 @@ void PluginChain::restore(const juce::ValueTree& tree, const Loader& loader)
         juce::String problem;
         auto node = makeNode(description, ports, decoded.getMemoryBlock(), loader, problem);
         node->setBypassed(entry.getProperty(Tags::bypassed, false));
-        const auto id = insert(std::move(node), { entry.getProperty(Tags::x, 0.0f), entry.getProperty(Tags::y, 0.0f) });
+        const auto id = insert(std::move(node), { savedPosition(entry, Tags::x), savedPosition(entry, Tags::y) });
         find(id)->problem = problem;
         ids[entry.getProperty(Tags::id)] = id;
     }
@@ -502,7 +525,7 @@ int PluginChain::restoreMissing(const Loader& loader)
         found->setBypassed(old.isBypassed());
         found->onLatencyChanged = old.onLatencyChanged;
         if (prepared_)
-            found->prepare(getSampleRate(), getBlockSize(), isNonRealtime());
+            found->prepare(sampleRate_, maximumFrames_, isNonRealtime());
         node.plugin = std::move(found);
         ++restored;
     }
@@ -572,7 +595,7 @@ void PluginChain::installPlan()
         const juce::SpinLock::ScopedLockType lock(planLock_);
         for (const auto& node : nodes_)
             node.plugin->adoptLatency();
-        old = std::exchange(plan_, std::make_unique<ChainPlan>(members, wires_, kInput, kOutput, getBlockSize()));
+        old = std::exchange(plan_, std::make_unique<ChainPlan>(members, wires_, kInput, kOutput, maximumFrames_));
     }
     setLatencySamples(plan_->latency());
 }
@@ -581,37 +604,65 @@ void PluginChain::installPlan()
 
 void PluginChain::prepareToPlay(double sampleRate, int maximumFrames)
 {
-    stopTimer();
+    ready_ = false;
     setRateAndBufferSizeDetails(sampleRate, maximumFrames);
-    for (const auto& node : nodes_)
-        node.plugin->prepare(sampleRate, maximumFrames, isNonRealtime());
-    prepared_ = true;
-    installPlan();
-
-    midi_.ensureSize(2048);
-    inbox_.clear();
-    inputRamp_.reset(sampleRate, kGainRampSec);
-    inputRamp_.setCurrentAndTargetValue(inputGain_);
-    outputRamp_.reset(sampleRate, kGainRampSec);
-    outputRamp_.setCurrentAndTargetValue(muted_ ? 0.0f : outputGain_.load());
-    gateRamp_.reset(sampleRate, kGateRampSec);
-    gateRamp_.setCurrentAndTargetValue(0.0f);
-    settleFrames_ = 0;
-    settleLeft_ = 0;
-    gate_ = Gate::open;
+    hostRate_ = sampleRate;
+    hostFrames_ = maximumFrames;
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        followHost();
+    else
+        triggerAsyncUpdate();
 }
 
 void PluginChain::releaseResources()
 {
+    ready_ = false;
+    hostFrames_ = 0;
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        followHost();
+    else
+        triggerAsyncUpdate();
+}
+
+void PluginChain::followHost()
+{
+    cancelPendingUpdate();
     stopTimer();
-    prepared_ = false;
-    gate_ = Gate::open;
+    std::unique_ptr<ChainPlan> old;
     {
-        const juce::SpinLock::ScopedLockType lock(planLock_);
-        plan_.reset();
+        const juce::SpinLock::ScopedLockType lock(planLock_); // lets a block that is under way finish
+        old = std::move(plan_);
     }
+    old.reset();
+    if (std::exchange(prepared_, false))
+        for (const auto& node : nodes_)
+            node.plugin->release();
+    const auto frames = hostFrames_.load();
+    if (frames == 0)
+        return;
+
+    sampleRate_ = hostRate_;
+    maximumFrames_ = frames;
     for (const auto& node : nodes_)
-        node.plugin->release();
+        node.plugin->prepare(sampleRate_, maximumFrames_, isNonRealtime());
+    prepared_ = true;
+    installPlan();
+    {
+        // The host may be calling already, but finds the chain not ready.
+        const juce::SpinLock::ScopedLockType lock(planLock_);
+        midi_.ensureSize(2048);
+        inbox_.clear();
+        inputRamp_.reset(sampleRate_, kGainRampSec);
+        inputRamp_.setCurrentAndTargetValue(inputGain_);
+        outputRamp_.reset(sampleRate_, kGainRampSec);
+        outputRamp_.setCurrentAndTargetValue(muted_ ? 0.0f : outputGain_.load());
+        gateRamp_.reset(sampleRate_, kGateRampSec);
+        gateRamp_.setCurrentAndTargetValue(0.0f);
+        settleFrames_ = 0;
+        settleLeft_ = getLatencySamples();
+        gate_ = Gate::open;
+    }
+    ready_ = true;
 }
 
 void PluginChain::setNonRealtime(bool offline) noexcept
@@ -628,15 +679,15 @@ void PluginChain::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer
     jassert(audio.getNumChannels() == 2);
 
     const juce::SpinLock::ScopedTryLockType lock(planLock_);
-    if (!lock.isLocked() || plan_ == nullptr)
+    if (!lock.isLocked() || !ready_ || plan_ == nullptr)
     {
         audio.clear();
         return;
     }
-    for (int start = 0; start < audio.getNumSamples(); start += getBlockSize())
+    for (int start = 0; start < audio.getNumSamples(); start += maximumFrames_)
     {
         juce::AudioBuffer<float> chunk(audio.getArrayOfWritePointers(), 2, start,
-                                       juce::jmin(getBlockSize(), audio.getNumSamples() - start));
+                                       juce::jmin(maximumFrames_, audio.getNumSamples() - start));
         processChunk(chunk, midi, start);
     }
     midi.clear();
@@ -659,7 +710,7 @@ void PluginChain::processChunk(juce::AudioBuffer<float>& audio, const juce::Midi
     midi_.clear();
     midi_.addEvents(midi, start, frames, -start);
     if (gate == Gate::open) // else it waits for the plugins that come with the new wiring
-        inbox_.drain(midi_, frames, getSampleRate(), juce::Time::getMillisecondCounterHiRes());
+        inbox_.drain(midi_, frames, sampleRate_, juce::Time::getMillisecondCounterHiRes());
     plan_->process(audio, midi_, getPlayHead());
 
     outputRamp_.setTargetValue(muted_ ? 0.0f : outputGain_.load());
