@@ -37,6 +37,8 @@ struct CurvePoint
 {
     float position = 0.0f; // 0-1 along the note
     float semitones = 0.0f;
+
+    bool operator==(const CurvePoint&) const = default;
 };
 
 struct GraceNote
@@ -47,6 +49,8 @@ struct GraceNote
     bool dead = false;
     SlideType slide = SlideType::none;
     bool hammer = false;
+
+    bool operator==(const GraceNote&) const = default;
 };
 
 struct ScoreNote
@@ -64,6 +68,8 @@ struct ScoreNote
     int trillDenominator = 32;
     int tremoloPickingDenominator = 0; // 0 = off, else 8, 16 or 32
     int leftHandFinger = -1;
+
+    bool operator==(const ScoreNote&) const = default;
 };
 
 struct ScoreChord
@@ -72,6 +78,8 @@ struct ScoreChord
     std::vector<int> frets; // per string, low to high; -1 = not played
     std::vector<int> fingers;
     int baseFret = 1;
+
+    bool operator==(const ScoreChord&) const = default;
 };
 
 struct Beat
@@ -84,17 +92,22 @@ struct Beat
     std::optional<ScoreChord> chord;
 
     bool isRest() const { return notes.empty(); }
+    bool operator==(const Beat&) const = default;
 };
 
 struct Voice
 {
     std::vector<Beat> beats;
+
+    bool operator==(const Voice&) const = default;
 };
 
 struct TrackMeasure
 {
     Clef clef = Clef::treble;
     std::array<Voice, 2> voices;
+
+    bool operator==(const TrackMeasure&) const = default;
 };
 
 // Properties every track shares for one measure.
@@ -112,6 +125,7 @@ struct MeasureHeader
     std::string label;                   // section marker
 
     int ticks() const { return kTicksPerQuarter * 4 * numerator / denominator; }
+    bool operator==(const MeasureHeader&) const = default;
 };
 
 struct ScoreTrack
@@ -127,6 +141,8 @@ struct ScoreTrack
     float pan = 0.0f;
     bool muted = false;
     std::vector<TrackMeasure> measures; // same count as Score::measures
+
+    bool operator==(const ScoreTrack&) const = default;
 };
 
 // Pins a place in the score to a moment in the backing audio. With repeats, points for
@@ -136,6 +152,8 @@ struct SyncPoint
     int measureIndex = 0;
     double audioSec = 0.0;
     int tick = 0; // from the start of the measure
+
+    bool operator==(const SyncPoint&) const = default;
 };
 
 struct Score
@@ -152,6 +170,7 @@ struct Score
     std::vector<SyncPoint> syncPoints; // empty = follow the tempo map
 
     double tempoAt(int measureIndex) const;
+    bool operator==(const Score&) const = default;
 };
 
 Score makeEmptyScore(int measureCount = 4);
