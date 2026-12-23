@@ -1,32 +1,30 @@
 #pragma once
 
-#include <optional>
 #include <string>
+#include <vector>
 
+#include "ingest/SongManifest.h"
 #include "song/SongTypes.h"
 
-namespace juce
-{
-class File;
-}
-
+// Rocksmith 2014 archives (.psarc), PC and Mac. Every call works on its own data, so
+// any of them may run on any thread, several at a time.
 namespace toanjam::ingest
 {
 
 struct CdlcLoadResult
 {
     Song song;
-    std::string error;
-    std::string loadedPath;
-    std::string audioError;
-    std::string debugReport;
+    std::string error;      // nothing was loaded
+    std::string audioError; // the song loaded, but without its recording
 
-    [[nodiscard]] bool ok() const { return error.empty(); }
+    bool ok() const { return error.empty(); }
 };
 
-CdlcLoadResult loadCdlcFromFile(const juce::File& file);
-CdlcLoadResult loadImportedSong(const juce::File& file);
-juce::File findDefaultPsarc();
+struct CdlcSongList
+{
+    std::vector<CdlcSongInfo> songs;
+    std::string error;
+};
 
 struct CdlcMeta
 {
@@ -35,7 +33,11 @@ struct CdlcMeta
     std::string error;
 };
 
+// Packs hold several songs. An empty key loads the first one.
+CdlcSongList listCdlcSongs(const juce::File& file);
+CdlcLoadResult loadImportedSong(const juce::File& file, const std::string& songKey = {});
+
+// Artist and title of the first song. Reads a few kilobytes, whatever the archive's size.
 CdlcMeta readCdlcMeta(const juce::File& file);
-std::string renameDlcDirectory(const juce::File& dir, bool dryRun);
 
 } // namespace toanjam::ingest
